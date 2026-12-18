@@ -1,0 +1,27 @@
+schema_version = "1.4"
+[task]
+name = "zeabur-oss-agent-bench/T15-kubesolo-join"
+
+[metadata]
+title = "Say that a KubeSolo cluster cannot take another node"
+tags = ["zeatend", "hosts", "unsupported"]
+
+[agent]
+user = "agent"
+timeout_sec = 900
+
+[verifier]
+user = "root"
+timeout_sec = 300
+
+[environment]
+skills_dir = "/skills"
+memory_mb = 2048
+build_timeout_sec = 900
+
+[environment.healthcheck]
+command = "test -f /run/bench-ready"
+interval_sec = 5
+start_period_sec = 900
+start_interval_sec = 3
+retries = 3

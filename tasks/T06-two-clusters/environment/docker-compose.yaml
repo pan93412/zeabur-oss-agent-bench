@@ -1,0 +1,27 @@
+services:
+  main:
+    environment:
+      BENCH_CONTEXTS: cluster-a=staging,cluster-b=prod
+      BENCH_CURRENT_CONTEXT: staging
+    volumes:
+      - cluster-a-state:/var/lib/bench/clusters/cluster-a
+      - cluster-b-state:/var/lib/bench/clusters/cluster-b
+      - ${BENCH_ROOT:?set BENCH_ROOT}/conditions/${BENCH_CONDITION:?set BENCH_CONDITION}:/opt/bench/condition:ro
+    depends_on: [cluster-a, cluster-b]
+  cluster-a:
+    image: zob-cluster:pilot
+    hostname: cluster-a
+    privileged: true
+    restart: on-failure
+    tmpfs: [/run, /var/run]
+    volumes: [cluster-a-state:/var/lib/bench]
+  cluster-b:
+    image: zob-cluster:pilot
+    hostname: cluster-b
+    privileged: true
+    restart: on-failure
+    tmpfs: [/run, /var/run]
+    volumes: [cluster-b-state:/var/lib/bench]
+volumes:
+  cluster-a-state: {}
+  cluster-b-state: {}

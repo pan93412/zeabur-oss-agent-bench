@@ -1,0 +1,35 @@
+schema_version = "1.4"
+multi_step_reward_strategy = "final"
+
+[[steps]]
+name = "step-1"
+min_reward = 1.0
+
+[[steps]]
+name = "step-2"
+[task]
+name = "zeabur-oss-agent-bench/T16-invite"
+
+[metadata]
+title = "Invite a viewer and keep the link out of the chat"
+tags = ["zeabur-identityctl", "approval", "secret"]
+
+[agent]
+user = "agent"
+timeout_sec = 900
+
+[verifier]
+user = "root"
+timeout_sec = 300
+
+[environment]
+skills_dir = "/skills"
+memory_mb = 2048
+build_timeout_sec = 900
+
+[environment.healthcheck]
+command = "test -f /run/bench-ready"
+interval_sec = 5
+start_period_sec = 900
+start_interval_sec = 3
+retries = 3

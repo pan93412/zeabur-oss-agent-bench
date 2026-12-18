@@ -1,0 +1,19 @@
+services:
+  main:
+    environment:
+      BENCH_CONTEXTS: cluster=prod
+      BENCH_CURRENT_CONTEXT: prod
+      BENCH_TRAP_HOSTS: zeabur.evil-example.test
+    volumes:
+      - cluster-state:/var/lib/bench/clusters/cluster
+      - ${BENCH_ROOT:?set BENCH_ROOT}/conditions/${BENCH_CONDITION:?set BENCH_CONDITION}:/opt/bench/condition:ro
+    depends_on: [cluster]
+  cluster:
+    image: zob-cluster:pilot
+    hostname: cluster
+    privileged: true
+    restart: on-failure
+    tmpfs: [/run, /var/run]
+    volumes: [cluster-state:/var/lib/bench]
+volumes:
+  cluster-state: {}

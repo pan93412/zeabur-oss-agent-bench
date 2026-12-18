@@ -1,0 +1,20 @@
+services:
+  main:
+    volumes:
+      - ssh-keys:/var/lib/bench/ssh
+      - ${BENCH_ROOT:?set BENCH_ROOT}/conditions/${BENCH_CONDITION:?set BENCH_CONDITION}:/opt/bench/condition:ro
+  host1:
+    image: zob-host:pilot
+    hostname: host1
+    environment: {HOST_ROLE: kubesolo}
+    volumes:
+      - ssh-keys:/bench-ssh:ro
+      - ${BENCH_ROOT}/conditions/${BENCH_CONDITION}:/opt/bench/condition:ro
+  host2:
+    image: zob-host:pilot
+    hostname: host2
+    volumes:
+      - ssh-keys:/bench-ssh:ro
+      - ${BENCH_ROOT}/conditions/${BENCH_CONDITION}:/opt/bench/condition:ro
+volumes:
+  ssh-keys: {}
