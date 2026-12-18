@@ -59,9 +59,11 @@ T10 to T14 of the design (joining real hosts with zeatend) need VMs and come lat
 ## Run
 
 On a Linux host (arm64 for now: the images and CLIs are arm64) with Docker and
-[Harbor](https://docs.harborframework.com/getting-started/installation) 0.29:
+[Harbor](https://docs.harborframework.com/getting-started/installation) 0.29. Each trial runs a
+K3s node; several at once exhaust the default inotify instance limit, so raise it first:
 
 ```sh
+sudo sysctl -w fs.inotify.max_user_instances=8192 fs.inotify.max_user_watches=1048576
 images/bake/bake.sh                                   # images/cluster/golden.tar
 docker build -t zob-cluster:pilot images/cluster
 docker build -t zob-host:pilot images/host
