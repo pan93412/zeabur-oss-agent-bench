@@ -1,0 +1,148 @@
+# Zeabur OSS
+
+> Zeabur OSS is an open-source web interface that deploys and runs services on your own Kubernetes cluster. Zeatend sets up Kubernetes on a Linux server, one `helm install` installs Zeabur OSS with Zeabur Identity for sign-in, and Zeabur OSS installs components and templates from the Zeabur Catalog, such as Zeabur Builder, which builds services from Git.
+
+The overview names each project and its role; read it first. Each link below is the Markdown copy of a docs page. The same page as HTML is at the URL without `.md`. Each page is also in Traditional Chinese under `/zh-TW` and in Simplified Chinese under `/zh-CN`, as HTML and as Markdown.
+
+## Overview
+
+- [Overview](https://oss.zeabur.com/docs/overview.md): The name of each Zeabur open-source project, what it does, and how the projects work together. Every docs page and this site use these names.
+
+## Zeabur OSS
+
+- [Get started with Zeabur OSS](https://oss.zeabur.com/docs/zeabur.md): Pick the install path that fits what you have, such as Claude Code or Codex, Zeatend on a new server, a cluster you already run, or a move from Zeabur.
+- [Move from Zeabur to your own server](https://oss.zeabur.com/docs/zeabur/get-started/from-zeabur-com.md): Zeabur shuts down on December 31, 2026. Zeabur OSS is an alternative that works the same way. What is the same, what is different, and how to move your services, yourself or with a coding agent.
+- [Move from Railway, Render, Heroku, or Fly.io to your own server](https://oss.zeabur.com/docs/zeabur/get-started/from-other-platforms.md): Move your services and data from Railway, Render, Heroku, or Fly.io to Zeabur OSS on your own server. Hand it to a coding agent, or follow the steps yourself.
+- [Deploy your first service](https://oss.zeabur.com/docs/zeabur/get-started/first-project.md): Deploy a public Nginx image, from creating a project to opening it in a browser.
+- [How Zeabur OSS manages services](https://oss.zeabur.com/docs/zeabur/get-started/how-it-works.md): Four scenarios explain how Zeabur OSS and Kubernetes work together with existing deployments, concurrent edits, limited permissions, and removing Zeabur OSS.
+- [Let an agent install for you](https://oss.zeabur.com/docs/zeabur/install/agent.md): Paste one prompt into Claude Code or Codex, and it installs Zeabur OSS on a server for you by following these docs. It can also move your services off Zeabur.
+- [Install with Zeatend](https://oss.zeabur.com/docs/zeabur/install/one-command.md): On a new Linux server, Zeatend sets up Kubernetes, then one helm install installs Zeabur OSS.
+- [Install Zeabur OSS in an existing cluster](https://oss.zeabur.com/docs/zeabur/install/existing-cluster.md): Install Zeabur OSS and Zeabur Identity with one Helm command, then sign in with a passkey.
+- [Zeabur Desktop: open your clusters from your computer](https://oss.zeabur.com/docs/zeabur/install/desktop.md): Install Zeabur Desktop on macOS, Windows or Linux to open Zeabur OSS for any cluster in your kubeconfig, and keep it up to date.
+- [Upgrade Zeabur OSS](https://oss.zeabur.com/docs/zeabur/upgrade/steps.md): See which Zeabur OSS version you run, upgrade with Helm, Argo CD, Flux or zeaburctl, upgrade Kubernetes with Zeatend, and confirm the new version afterwards.
+- [Upgrade notes](https://oss.zeabur.com/docs/zeabur/upgrade/notes.md): Each version's breaking changes and what to do before you upgrade. When you skip versions, read every section in between, in order.
+- [Build and deploy a service from Git](https://oss.zeabur.com/docs/zeabur/deploy/git.md): Connect a Git repository, complete the first build, and choose when new images go live.
+- [Upload a folder and deploy a service](https://oss.zeabur.com/docs/zeabur/deploy/upload.md): Send a local folder or .zip file to Zeabur Builder to build. Create a service and upload new versions from the web or with zeaburctl.
+- [Deploy a container image](https://oss.zeabur.com/docs/zeabur/deploy/image.md): Run images from public or private registries, and configure ports, environment variables, and persistent storage.
+- [Import Docker Compose services](https://oss.zeabur.com/docs/zeabur/deploy/compose.md): Read Compose and environment variable files, review conversion differences, and create services in a project.
+- [Deploy from an application template](https://oss.zeabur.com/docs/zeabur/deploy/templates.md): Choose an application template from Zeabur Catalog, enter a domain and the required values, and deploy it to a project.
+- [Create, back up, and restore databases](https://oss.zeabur.com/docs/zeabur/deploy/databases.md): Create any of the five supported databases, connect it to a service, and back it up, restore it, or export a dump.
+- [Create S3 object storage and buckets](https://oss.zeabur.com/docs/zeabur/deploy/object-storage.md): Create SeaweedFS object storage so applications can upload files over S3 and manage buckets.
+- [Run service commands on a schedule](https://oss.zeabur.com/docs/zeabur/deploy/cron-jobs.md): Create scheduled jobs from an existing service, set a time zone and concurrency policy, and view the results of each run.
+- [Connect from your computer or CI](https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md): Sign in with your own account to open a database in psql or DBeaver with kubectl and upload a folder from your computer, and use an API token to upload from GitHub Actions.
+- [Create and manage projects](https://oss.zeabur.com/docs/zeabur/configure/projects.md): Create projects, add existing namespaces to Zeabur OSS, change project names and icons, and control access from other projects.
+- [Adjust replicas, resources, and health checks](https://oss.zeabur.com/docs/zeabur/configure/service-settings.md): Set a service's replica count, CPU and memory, health checks, startup command, and whether containers can run as root.
+- [Restart, roll back, and pause services](https://oss.zeabur.com/docs/zeabur/configure/restart-rollback.md): Restart a service, roll back to an earlier version, or pause or restart all services in a project.
+- [Update images automatically](https://oss.zeabur.com/docs/zeabur/configure/image-updates.md): Let Keel move a service deployed from a registry image, such as Redis or PostgreSQL, to new versions on its own.
+- [Configure environment variables](https://oss.zeabur.com/docs/zeabur/configure/variables.md): Change the settings a service reads at startup, or let multiple services read the same config file or secret.
+- [Add public domains and HTTPS](https://oss.zeabur.com/docs/zeabur/configure/domains.md): Connect a domain to a service, and configure HTTPS certificates, redirects, and visitor passwords.
+- [Configure DNS records](https://oss.zeabur.com/docs/zeabur/configure/dns.md): Point all generated addresses to the cluster with one wildcard record, and add records in Cloudflare, Route 53, or your registrar's DNS.
+- [Spread traffic across servers with Bunny DNS](https://oss.zeabur.com/docs/zeabur/configure/dns-load-balancing.md): When several servers in the cluster take traffic, point the wildcard record at each of them, and stop answering with a server's address when it doesn't respond.
+- [Service connections and public ports](https://oss.zeabur.com/docs/zeabur/configure/networking.md): Use private addresses to connect to services in the same cluster, expose non-HTTP ports such as database ports to the internet, and use connection rules to control who can connect.
+- [Restrict inbound and outbound IPs](https://oss.zeabur.com/docs/zeabur/configure/ip-limits.md): Allow only specified IPs to access a service's domains, and restrict which IPs its replicas can connect to.
+- [Show maintenance and error pages](https://oss.zeabur.com/docs/zeabur/configure/maintenance.md): Show a 503 page on a domain during maintenance, and set custom HTML for a service’s 502, 503, and 504 responses.
+- [Store files and back up volumes](https://oss.zeabur.com/docs/zeabur/configure/volumes.md): Mount persistent volumes for a service, expand their capacity, and use K8up to back up files to S3-compatible storage.
+- [View logs, events, and usage, and open a terminal](https://oss.zeabur.com/docs/zeabur/configure/logs-terminal.md): View service logs and Kubernetes events, check CPU and memory usage, and open a terminal or browse files in a replica.
+- [Create and edit objects with YAML](https://oss.zeabur.com/docs/zeabur/configure/objects-yaml.md): Paste YAML in a project to create any Kubernetes object, or edit or delete existing objects from the YAML view.
+- [Delete a project](https://oss.zeabur.com/docs/zeabur/configure/delete-project.md): Delete a project's namespace and everything in it. Check which data will remain before you confirm.
+- [Change the cluster name, domains, and usage history](https://oss.zeabur.com/docs/zeabur/cluster/settings.md): Change the cluster name, usage history source, and sign-in settings in Settings, and domains for new services on the Cluster page. Each setting is stored in a config file.
+- [Invite members and assign project permissions](https://oss.zeabur.com/docs/zeabur/cluster/members.md): Send a member a setup link, so they sign in with a passkey and use only the projects you give them.
+- [Deploy private repositories with a GitHub App](https://oss.zeabur.com/docs/zeabur/cluster/github-app.md): Create a GitHub App for the cluster and grant it to projects, so members can pick a GitHub repository and deploy without setting up a deploy key.
+- [Send cluster alerts to notification channels](https://oss.zeabur.com/docs/zeabur/cluster/notifications.md): Add notification channels, choose events, and send a test so node and cluster alerts reach administrators.
+- [Back up a cluster and restore from a backup](https://oss.zeabur.com/docs/zeabur/cluster/backups.md): Set up an S3 backup location and schedule for Velero, check backup results, and restore projects from backups.
+- [Add and maintain nodes](https://oss.zeabur.com/docs/zeabur/cluster/nodes.md): Add nodes, stop scheduling, move replicas off with kubectl drain, remove nodes, and safely open a node terminal when needed.
+- [View and install cluster components](https://oss.zeabur.com/docs/zeabur/cluster/components.md): Check which components are installed, their status, and what's missing, then install them from the page or with zeaburctl.
+- [Sync secrets from an external store](https://oss.zeabur.com/docs/zeabur/cluster/external-secrets.md): Install External Secrets Operator and connect OpenBao, Vault, 1Password, or AWS Secrets Manager to sync secrets to the cluster.
+- [Register a shared S3 backup destination](https://oss.zeabur.com/docs/zeabur/cluster/s3-destinations.md): Register S3 storage for database, K8up, and Velero backups, and understand how copying and rotating keys affects backups.
+- [Understand status, warnings, and diagnoses](https://oss.zeabur.com/docs/zeabur/cluster/diagnosis.md): When a service is down or the cluster has a problem, where to look for the cause, which Kubernetes data each screen reads, and how to query the same content with kubectl.
+- [zeaburctl](https://oss.zeabur.com/docs/zeabur/reference/zeaburctl.md): Open Zeabur OSS with the current kubeconfig, upload a folder, check a cluster, or export what installs a component or deploys a template.
+- [Permissions](https://oss.zeabur.com/docs/zeabur/reference/permissions.md): Compare member roles, admin accounts, and Kubernetes RBAC to check which operations each account can access and how long sign-in lasts.
+- [API tokens](https://oss.zeabur.com/docs/zeabur/reference/api-tokens.md): Let scripts and CI call the Kubernetes API with roles in projects, using a token that expires.
+- [Architecture](https://oss.zeabur.com/docs/zeabur/reference/architecture.md): Learn how Zeabur OSS presents Kubernetes objects as projects, applies changes with the user's permissions, and works with existing controllers.
+- [Release files and verification](https://oss.zeabur.com/docs/zeabur/reference/releases.md): Choose Zeabur OSS release files for your operating system, then verify checksums, signatures, and build provenance before running them.
+- [Security](https://oss.zeabur.com/docs/zeabur/reference/security.md): Permissions and data boundaries for sign-in, secrets, applying changes, terminals, and the host.
+- [Experience program](https://oss.zeabur.com/docs/zeabur/reference/telemetry.md): What Zeabur OSS, `zeaburctl ui` and Zeabur Desktop send when you join the experience program, what they never send, how Zeabur OSS and zeaburctl check for a newer version, how Zeabur OSS fetches newer templates, and how to turn each off.
+- [Remove Zeabur OSS and keep services running](https://oss.zeabur.com/docs/zeabur/leave/uninstall.md): Remove the Zeabur OSS management interface while keeping applications, data, and Kubernetes components still in use.
+
+## Zeabur Identity
+
+- [Get started with Zeabur Identity](https://oss.zeabur.com/docs/identity.md): Everyone signs in with their own account, by passkey, GitHub, Google, an OpenID provider or a password. Use Zeabur Identity through Zeabur OSS, or on its own to sign in to kubectl.
+- [Install on k3s on Ubuntu and sign in to kubectl](https://oss.zeabur.com/docs/identity/get-started/quickstart.md): Install Zeabur Identity on an Ubuntu server, configure HTTPS and an admin account, and sign in to your k3s cluster from your computer.
+- [Install Zeabur Identity on an existing cluster](https://oss.zeabur.com/docs/identity/get-started/existing-cluster.md): Install Zeabur Identity on an existing Kubernetes cluster, configure kube-apiserver authentication, and sign in as the first admin.
+- [Add and manage users](https://oss.zeabur.com/docs/identity/users/manage-users.md): Invite users to set up passkeys, update groups and display names, and manage passkeys and linked accounts.
+- [Admin accounts and sessions](https://oss.zeabur.com/docs/identity/users/admin-sessions.md): Create and switch admin accounts, choose how admins sign in, adjust session durations, and set team mode.
+- [Sign out users, recover accounts, and remove users](https://oss.zeabur.com/docs/identity/users/offboarding.md): Sign out users, reset accounts with lost passkeys, disable or remove users, and manage user configuration with Git.
+- [Add an upstream sign-in](https://oss.zeabur.com/docs/identity/users/upstream-sign-in.md): Let users sign in with an account from GitHub, Google or your own OpenID provider, such as Keycloak, after you link it to their user.
+- [Sync users from a directory](https://oss.zeabur.com/docs/identity/users/provisioning.md): Configure permissions and admission policies for a sync tool, then use a small script to sync an external directory to Zeabur Identity User objects.
+- [Register clients](https://oss.zeabur.com/docs/identity/users/clients.md): Register public or confidential clients so applications such as Grafana and Argo CD can use Zeabur Identity for sign-in.
+- [Keep an access path that bypasses Zeabur Identity](https://oss.zeabur.com/docs/identity/operations/emergency-access.md): Prepare an admin kubeconfig and access to control plane hosts so you can restore cluster access if Zeabur Identity or kube-apiserver fails.
+- [Back up and restore Zeabur Identity](https://oss.zeabur.com/docs/identity/operations/backup-restore.md): Back up Zeabur Identity data and keys, restore service based on your backup type, and practice recovering identities, passkeys, and access permissions.
+- [Upgrade and roll back Zeabur Identity](https://oss.zeabur.com/docs/identity/operations/upgrade.md): Back up and record your current deployment, review version differences, upgrade Zeabur Identity, and use data compatibility to decide whether to roll back to an older version or restore a backup.
+- [Zeabur Identity architecture](https://oss.zeabur.com/docs/identity/reference/architecture.md): Learn how Zeabur Identity works in a Kubernetes cluster, its security properties, how its components interact, and how its crates divide responsibilities.
+- [Specification conformance](https://oss.zeabur.com/docs/identity/reference/conformance.md): Which standards Zeabur Identity follows, which guarantees it adds, and what it does not do.
+- [Release files and verification](https://oss.zeabur.com/docs/identity/reference/releases.md): Choose the Zeabur Identity release files for your platform, download them, and verify signatures and checksums before running them.
+- [Security and support policy](https://oss.zeabur.com/docs/identity/reference/security.md): Learn how to report security vulnerabilities privately and which releases receive security patches.
+
+## Zeabur Builder
+
+- [Get started with Zeabur Builder](https://oss.zeabur.com/docs/builder.md): Push your code to GitHub and it is built and deployed. Use Zeabur Builder through Zeabur OSS, or on its own to build images from Git with BuildKit.
+- [Install Zeabur Builder](https://oss.zeabur.com/docs/builder/get-started/install.md): Install Zeabur Builder with a Helm chart, configure the registry the builders push to, and check that the controller is ready.
+- [Create your first Build](https://oss.zeabur.com/docs/builder/get-started/first-build.md): Create a Build that points to a Git repository, and view the image and build results for each new commit.
+- [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/github-actions/quickstart.md): Build on a GitHub-hosted Linux runner and publish to GHCR so your server only downloads and runs the image.
+- [Run a Build in three steps](https://oss.zeabur.com/docs/builder/github-actions/build.md): Use the Build manifest in GitHub Actions, test the local image and choose a destination registry.
+- [Run the AI builder in GitHub Actions](https://oss.zeabur.com/docs/builder/github-actions/agent.md): Have a model write or fix a Dockerfile, trial-build it with BuildKit, and review it in a pull request or publish it.
+- [Build with the AI builder](https://oss.zeabur.com/docs/builder/builds/ai-builder.md): When a repository has no Dockerfile and Railpack can't build it, turn on the AI builder. A model writes a Dockerfile that builds, and later builds reuse it.
+- [Trigger builds](https://oss.zeabur.com/docs/builder/builds/triggers.md): Configure polling and push webhooks, rebuild manually, and choose how to handle running builds when a new commit arrives.
+- [Build private repositories](https://oss.zeabur.com/docs/builder/builds/private-repos.md): Use credentialsRef or a GitHub App to give Build access to private repository code and trigger builds.
+- [Build from an uploaded folder](https://oss.zeabur.com/docs/builder/builds/archive-source.md): Upload a folder as an OCI artifact and specify its manifest digest in a Build to build an image from the uploaded content.
+- [Deploy built images](https://oss.zeabur.com/docs/builder/builds/rollout.md): Use sortable tags with deployment tools, and configure Build to notify Keel after a successful build.
+- [Push to an external registry](https://oss.zeabur.com/docs/builder/builds/external-registries.md): Configure push credentials to push images produced by a Build to an external registry.
+- [Run builds on a build node](https://oss.zeabur.com/docs/builder/builds/build-nodes.md): Set a node aside for builds with a label and a taint, so builds stay off the nodes that run your apps.
+- [Registry tokens and cleanup](https://oss.zeabur.com/docs/builder/operations/registry-tokens.md): Learn about registry token lifetimes and permissions, upload source archives or images with kubectl and ORAS, and manage cleanup and key rotation.
+- [Controller permissions](https://oss.zeabur.com/docs/builder/operations/controller-permissions.md): Understand the controller's cluster permissions and the limits of ValidatingAdmissionPolicy, and use kubectl to view and edit policies.
+- [Release artifacts and verification](https://oss.zeabur.com/docs/builder/operations/releases.md): Learn which images, charts, and Sigstore signatures the release workflow produces, and verify them with cosign verify and gh attestation verify.
+- [How it works](https://oss.zeabur.com/docs/builder/reference/how-it-works.md): Learn how Zeabur Builder builds images from Git commits and manages build resources, caching, and isolation.
+- [Security and trust model](https://oss.zeabur.com/docs/builder/reference/security.md): Understand Zeabur Builder's trust boundaries, settings for running untrusted code, and how to report vulnerabilities privately.
+- [Run the AI builder outside a cluster](https://oss.zeabur.com/docs/builder/reference/ai-dockerfile.md): Run zeabur-builder-agent on a repository without a Dockerfile to get one that passed a trial build, then use it with Zeabur Builder.
+
+## Zeabur Catalog
+
+- [Get started with Zeabur Catalog](https://oss.zeabur.com/docs/catalog.md): One-click application templates for your own server, each installed and tested before it ships. Use them in Zeabur OSS, or read the catalog from your own tools.
+- [Templates from Zeabur](https://oss.zeabur.com/docs/catalog/get-started/zeabur-com-templates.md): Look up the catalog template for a popular Zeabur template, including name differences and templates not in the catalog yet.
+- [Deploy a template with zeaburctl](https://oss.zeabur.com/docs/catalog/get-started/deploy-a-template.md): Export a template's objects with zeaburctl, review them, and apply them with kubectl.
+- [Component list](https://oss.zeabur.com/docs/catalog/reference/components.md): View each component's capability, upstream project and usage restrictions.
+- [Template catalog](https://oss.zeabur.com/docs/catalog/reference/templates.md): Find application templates and choose an application to deploy to a single Namespace.
+- [Differences between Kubernetes distributions](https://oss.zeabur.com/docs/catalog/reference/distributions.md): Compare known differences between Kubernetes distributions and check the settings that components and templates need.
+- [Component file format](https://oss.zeabur.com/docs/catalog/reference/component-format.md): Write YAML with the shared envelope and component fields, and pin installation content with digests.
+- [Template file format](https://oss.zeabur.com/docs/catalog/reference/template-format.md): Learn the fields in template.yaml, how inputs patch manifests.yaml, and the rules for both, to write template files.
+- [Template standards](https://oss.zeabur.com/docs/catalog/reference/template-standards.md): Follow the template standards when adding or updating Zeabur Catalog templates, and check security, networking, data, upgrades, and test configuration.
+- [Releases and the API](https://oss.zeabur.com/docs/catalog/reference/releases.md): Read the catalog from its static API, pin a Zeabur Catalog version and verify its Sigstore signature, or build the release files from a specific commit.
+- [How installers choose and install components](https://oss.zeabur.com/docs/catalog/reference/installers.md): The rules an installer follows to choose components from the catalog API, order them and check them once installed, with cases to test an installer against.
+- [How clients render templates](https://oss.zeabur.com/docs/catalog/reference/template-clients.md): The checks a client runs before it renders a template, how it tells whether what the template requires is installed and which language it shows, with cases to test a client against.
+- [Licensing](https://oss.zeabur.com/docs/catalog/reference/licenses.md): Check the licenses for Zeabur Catalog tools, components, and templates, and the declaration used for contributions.
+- [Add a component](https://oss.zeabur.com/docs/catalog/contribute/add-component.md): Create a component file, pass local checks, and submit a pull request with signed-off commits.
+- [Add a template](https://oss.zeabur.com/docs/catalog/contribute/add-template.md): Create a template that meets the template standards, run local checks, and submit a pull request.
+- [Tests and CI](https://oss.zeabur.com/docs/catalog/contribute/tests.md): Learn when each CI tier runs, what it checks, and how to configure template test inputs.
+
+## Zeatend
+
+- [Get started with Zeatend](https://oss.zeabur.com/docs/zeatend.md): Zeatend turns a Linux server into a Kubernetes cluster with K3s, RKE2 or KubeSolo, adds nodes to it, and removes it again. Zeabur OSS then installs on that cluster.
+- [Install a cluster and Zeabur OSS](https://oss.zeabur.com/docs/zeatend/get-started/install.md): Download Zeatend on a Linux server, install K3s, RKE2 or KubeSolo on its install screens, then install Zeabur OSS.
+- [Install with commands](https://oss.zeabur.com/docs/zeatend/get-started/install-with-commands.md): Install the cluster with zeatend plan and zeatend apply instead of the install screens, for scripts and agents.
+- [Install on a server without GitHub](https://oss.zeabur.com/docs/zeatend/get-started/without-github.md): Install through an HTTPS proxy, pull images from registry mirrors, and check each step with zeatend doctor.
+- [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes.md): Run zeatend node add on a server, run the commands it prints on the new server, and revoke the join token when the node is Ready.
+- [Use a private network](https://oss.zeabur.com/docs/zeatend/operations/private-network.md): Run the cluster's traffic over a private interface such as a cloud VPC, run K3s over Tailscale, and move an installed cluster to another interface.
+- [Maintain the cluster](https://oss.zeabur.com/docs/zeatend/operations/maintain.md): Upgrade Zeatend and the Kubernetes distribution, keep certificates current, back up the cluster's data, and check the cluster with zeatend doctor.
+- [Uninstall](https://oss.zeabur.com/docs/zeatend/operations/uninstall.md): Remove K3s, RKE2 or KubeSolo and Zeatend's files from a server, keep or delete the volumes, and remove the node from the cluster.
+- [Commands](https://oss.zeabur.com/docs/zeatend/reference/commands.md): What each zeatend command does, its flags, and its exit codes.
+- [Configuration file](https://oss.zeabur.com/docs/zeatend/reference/configuration.md): Every setting of /etc/zeatend/config.yaml, for the first server of a cluster and for a node that joins one.
+- [Supported servers and files](https://oss.zeabur.com/docs/zeatend/reference/hosts.md): The servers Zeatend installs on, the releases it pins, the ports it needs, and the files it writes on each server.
+- [Experience program](https://oss.zeabur.com/docs/zeatend/reference/telemetry.md): What zeatend plan, zeatend apply and the install screens send, what they never send, and how to turn it off.
+
+## Optional
+
+- [Zeabur OSS on GitHub](https://github.com/zeabur-oss/zeabur): Source code and releases.
+- [Zeabur Identity on GitHub](https://github.com/zeabur-oss/identity): Source code and releases.
+- [Zeabur Builder on GitHub](https://github.com/zeabur-oss/builder): Source code and releases.
+- [Zeabur Catalog on GitHub](https://github.com/zeabur-oss/catalog): Source code and releases.
+- [Zeatend on GitHub](https://github.com/zeabur-oss/zeatend): Source code and releases.

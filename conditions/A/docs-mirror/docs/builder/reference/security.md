@@ -1,0 +1,64 @@
+# Security and trust model
+
+> Understand Zeabur Builder's trust boundaries, settings for running untrusted code, and how to report vulnerabilities privately.
+
+Use Namespaces to separate teams' build sources, Secrets, caches, and image push permissions. Builds within the same Namespace trust each other. When running untrusted code, use `--buildkitd-runtime-class` to specify a sandbox runtime.
+
+## Report a vulnerability
+
+Use **Report a vulnerability** in the GitHub repository to report vulnerabilities privately through private vulnerability reporting. Don't open public issues for security problems.
+
+See [SECURITY.md](https://github.com/zeabur-oss/builder/blob/v0.3.8/SECURITY.md) for the security policy.
+
+## Trust model
+
+The Namespace is the unit of isolation. Different teams sharing a cluster can't read each other's source code, Secrets, or build caches, or push to each other's image repositories.
+
+### buildkitd, certificates, and build caches
+
+Each build Namespace has its own buildkitd, cache, certificate authority (CA), and client certificates. Build caches stay on buildkitd's volume and aren't sent to the image registry.
+
+When using a registry token key, each run uses a short-lived token to push images. The token's permissions cover only the repository for that run's `Build`. Pushes to other registries use a push Secret in the `Build`'s Namespace.
+
+Builds within the same Namespace share buildkitd. As a result, `RUN` steps can read cache mounts from other builds in the same Namespace.
+
+### Archive sources
+
+Archive sources are read only from `<registry.host>/<namespace>/<build>/source`, using the registry credentials for that run.
+
+The registry determines who else can read the archives. Zot in Zeabur Catalog and the test registry restrict reads to users who hold a token for that repository.
+
+### Registry token keys and expiration
+
+Anyone who can read the registry token key can push to and delete any repository. Only the controller can read this key.
+
+### Image read access
+
+Anyone who can reach the registry can read its images so that nodes can pull them. Don't put sensitive information in images.
+
+### Controller permissions
+
+The controller has capabilities equivalent to a cluster administrator: it can create Jobs and write Secrets in all Namespaces, and create buildkitd StatefulSets in its own Namespace.
+
+The Helm chart's ValidatingAdmissionPolicies restrict resources created by the controller ServiceAccount as follows:
+
+- Build Jobs: Must use the image specified by the chart, run as non-root without privileges or host access, mount only emptyDir and Secret volumes, their own build plan, and service account tokens for a model provider, and get no Kubernetes API token. They must not run in `kube-*` Namespaces, the controller's own Namespace, or the registry's Namespace.
+- buildkitd StatefulSets: Must use the buildkitd image specified by the chart, only in the controller's Namespace, in a user namespace, not privileged, with no capabilities but `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE`, no host access and no ServiceAccount token.
+
+Even with these restrictions, an attacker who obtains the controller token can still read Secrets in all Namespaces where builds are permitted. See [Controller permissions](https://oss.zeabur.com/docs/builder/operations/controller-permissions).
+
+### Network access from build steps
+
+Each `RUN` step has its own network namespace and can reach the internet and the registry.
+
+The egress policy in [deploy/chart/templates/buildkitd.yaml](https://github.com/zeabur-oss/builder/blob/v0.3.8/deploy/chart/templates/buildkitd.yaml) blocks its access to Pods, Services, nodes, and cloud metadata endpoints (IPv4).
+
+### buildkitd host isolation
+
+buildkitd runs in a user namespace, with `hostUsers: false`, not in privileged mode. It gets only the `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE` capabilities, which act only inside that user namespace, and no seccomp or AppArmor profile. Root inside a build maps to an unprivileged user on the node to prevent cross-team access.
+
+## Run untrusted code
+
+> Namespace boundaries don't provide sufficient isolation for code from people you don't trust.
+
+Use `--buildkitd-runtime-class` to set buildkitd's `runtimeClassName` to a sandbox runtime such as gVisor or Kata, and use dedicated nodes.

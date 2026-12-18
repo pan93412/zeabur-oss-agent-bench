@@ -1,0 +1,63 @@
+# Build private repositories
+
+> Use credentialsRef or a GitHub App to give Build access to private repository code and trigger builds.
+
+Use `spec.source.git.credentialsRef` to reference a Secret with a basic-auth token or an ssh-auth deploy key to access a private repository. Deploy keys require `known_hosts`, and the Secret must have the required label. For private GitHub repositories, you can also use a GitHub App to give Build a short-lived installation token.
+
+## Use credentialsRef
+
+Point `spec.source.git.credentialsRef` to the Secret that holds the credentials. The Secret supports these two types:
+
+| Secret type | Contents |
+| - | - |
+| `kubernetes.io/basic-auth` | `username`, and the token as `password`. For `https://` URLs. |
+| `kubernetes.io/ssh-auth` | `ssh-privatekey` (the deploy key) and `known_hosts`. For SSH URLs. |
+
+Add the following label to the Secret:
+
+```yaml
+builder.zeabur.com/git-credentials: "true"
+```
+
+## Use a GitHub App
+
+A cluster administrator creates a GitHub App once and stores its configuration in the controller's Namespace. Each Build then specifies which installation to use.
+
+### Create a GitHub App and configure the allowed Namespaces
+
+Run the following commands. `zeabur-builder github-app create` opens the manifest flow on 127.0.0.1:
+
+```sh
+zeabur-builder github-app create --webhook-url https://<host>/hooks/github-app \
+  > github-app.json   # opens the manifest flow on 127.0.0.1
+kubectl -n builder-system apply -f github-app.json
+kubectl -n builder-system create configmap github-app-installations \
+  --from-literal=12345678=team-a,team-b   # installation id: namespaces allowed to use it
+```
+
+The `github-app-installations` ConfigMap uses installation IDs as keys. Each value lists the Namespaces permitted to use that installation. The example above permits `team-a` and `team-b` to use installation 12345678.
+
+Install the App on the accounts that own the repositories you build. The installation ID is the number at the end of the installation's settings URL, `https://github.com/settings/installations/<id>`.
+
+### Specify the installation in a Build
+
+Set the installation ID in the Build's `spec.source.git.githubApp`. It needs an `https://` Git URL and can't be combined with `credentialsRef`:
+
+```yaml
+spec:
+  source:
+    type: git
+    git:
+      url: https://github.com/acme/private-api
+      githubApp: {installationId: 12345678}
+```
+
+The GitHub App provides a short-lived installation token that the Job uses for read-only access to the private repository. Each commit receives a commit status. To make its **Details** link open a page that shows the Build, such as your dashboard, set the annotation `builder.zeabur.com/details-url` on the Build to that page's `http` or `https` URL.
+
+The App's push events wake the corresponding Builds without a separate Secret for each Build. When the controller receives webhooks, these Builds poll every 10 minutes instead of every minute. For other ways to trigger builds, see [Trigger builds](https://oss.zeabur.com/docs/builder/builds/triggers).
+
+## Submodules
+
+The Job fetches the repository's Git submodules at the commits the repository records. A submodule on the same `https://` host as the repository uses the same token, from `credentialsRef` or the GitHub App. A submodule on another host gets no token, so it must be public. A deploy key goes to every SSH host in `known_hosts`.
+
+If a submodule cannot be fetched, the `fetch` step fails and its message names the submodule's path.

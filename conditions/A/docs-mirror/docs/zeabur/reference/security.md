@@ -1,0 +1,389 @@
+# Security
+
+> Permissions and data boundaries for sign-in, secrets, applying changes, terminals, and the host.
+
+Before assigning a coworker the **Developer** role, check which secrets and ServiceAccounts are in the project: developers can access all of them. Opening a **Node terminal** gives full root access to the host. Zeabur OSS follows Kubernetes identity and admission rules.
+
+For role details, see [Permissions](https://oss.zeabur.com/docs/zeabur/reference/permissions). For installation settings, see [Install on an existing cluster](https://oss.zeabur.com/docs/zeabur/install/existing-cluster).
+
+## Sign-in and credentials
+
+Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Every request to Kubernetes carries the user's own token. Zeabur OSS's ServiceAccount has no Role bindings, and its replica doesn't mount the ServiceAccount token. Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
+
+The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. The chart only accepts a client secret created in advance as a Kubernetes Secret. It doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
+
+Admin accounts can only sign in with a passkey. Once signed in, they have full access to the entire cluster, with no further confirmation step. Administrators should use a separate regular account for everyday work. By default, sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The default maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](https://oss.zeabur.com/docs/zeabur/reference/permissions#admin-accounts-and-regular-accounts).
+
+### Zeabur Identity's internal certificate
+
+The API server connects to Zeabur Identity from inside the cluster to retrieve the public keys used to verify tokens. cert-manager issues the certificate for this connection. By default, it's valid for 90 days and renews automatically 30 days before expiration. The API server trusts a single root CA that's valid for 10 years. Certificate renewal doesn't change the root CA or require changes to the API server configuration.
+
+Check with a cluster administrator's kubeconfig. Both certificates must show `True` for `READY`:
+
+```sh
+kubectl -n zeabur-identity get certificate
+```
+
+The root CA's private key is stored in the Secret `zeabur-identity-internal-ca` in the `zeabur-identity` namespace. Only administrators should be able to read it.
+
+If you suspect the private key has leaked, or the root CA is about to expire, replace the root CA:
+
+```sh
+kubectl -n zeabur-identity delete secret zeabur-identity-internal-ca
+kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-ca --for=condition=Ready --timeout=2m
+kubectl -n zeabur-identity delete secret zeabur-identity-internal-tls
+kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=condition=Ready --timeout=2m
+```
+
+From the time you delete `zeabur-identity-internal-tls` until the API server trusts the new root CA, kubectl and Zeabur OSS sessions signed in through Zeabur Identity are temporarily unavailable.
+
+## Local interface
+
+`zeaburctl ui` uses the kubeconfig of the user who starts it to operate the cluster. It listens only on a random port on `127.0.0.1` and applies these checks:
+
+- The `Host` header must be `127.0.0.1` or `localhost` with that port. This blocks DNS rebinding.
+- The random token in the launch link can be exchanged for a session cookie only once.
+- The cookie uses `HttpOnly` and `SameSite=Strict`.
+- Requests that make changes must also pass a same-origin check, including the port, and carry a header that the Zeabur OSS web interface sends.
+
+## Put the dashboard behind a VPN
+
+To limit dashboard access to team members, put Tailscale or Cloudflare Zero Trust in front of it. Sign-in and Kubernetes permission checks stay the same. The VPN only controls who can reach the sign-in page.
+
+Sign-in requires two domains: the values of `access.zeabur` and `access.identity` in the config file, such as `zeabur.example.com` and `login.example.com`. Members' browsers must be able to reach both.
+
+**Tailscale**
+
+1. Install Tailscale on the server and join the team's tailnet.
+2. Point both domains to the server's Tailscale address, which starts with `100.`, or use split DNS to resolve them only within the tailnet.
+3. Block internet access to TCP 443 in the firewall. Allow connections only through the `tailscale0` interface.
+4. Install Tailscale on members' computers and join the same tailnet.
+
+**Cloudflare Zero Trust**
+
+1. Run `cloudflared` on the server, create a Tunnel, route both domains to `https://localhost:443`, and enable `noTLSVerify`.
+2. Set both domains' DNS records to the orange cloud setting, which proxies traffic through Cloudflare.
+3. Create an Access application covering both domains, with a policy that allows only team members.
+
+Some connections must stay open:
+
+- With `access.mode: domain`, Let's Encrypt uses HTTP-01 validation, so TCP 80 must be open to the internet. You can close it if you switch to DNS-01 for certificate issuance. See [Create an issuer for wildcard domains](https://oss.zeabur.com/docs/zeabur/configure/domains#create-an-issuer-for-wildcard-domains).
+- Services' own public domains remain publicly accessible and aren't affected.
+- On RKE2, nodes join through TCP 9345. Like the Kubernetes API, it doesn't go through the dashboard, so open it only to nodes.
+
+## Kubernetes API
+
+Zeabur OSS keeps kube-apiserver directly reachable (TCP 6443). It authenticates every request itself, accepting Zeabur Identity tokens and ServiceAccount tokens, and anonymous access is off.
+
+Open 6443 only to what needs the API:
+
+- Nodes.
+- Administrators' addresses.
+- CI runners with fixed addresses.
+
+Avoid exposing it to the internet. Instead:
+
+- Connect over a private network or VPN.
+- For a single job such as a deploy step, run a small service in the cluster, behind HTTPS, with its own ServiceAccount. Callers then don't need the API.
+
+On K3s, workers also join through 6443. If you close 6443 to the internet, workers must join over a private network. See [Nodes](https://oss.zeabur.com/docs/zeabur/cluster/nodes).
+
+## Secrets and general configuration
+
+Anyone who can read secrets, including through `list secrets`, can see their values. **Viewer** users can't read secrets or logs. **Developer** users can read and write secrets, read logs, and run commands in containers. Logs, config files, and environment variables written directly into workloads may also contain sensitive data written by applications.
+
+The **Review changes** screen doesn't display secret values. A value you never see, such as a GitHub App's private key, travels encrypted to the apply step. Values written to config files remain in plain text. RBAC controls who can read them.
+
+For registered S3 destinations, Zeabur OSS stores connection details in config files and keys in secrets. The chart lets all signed-in users read the destination list, but not those secrets. When a backup uses a destination, Zeabur OSS copies its keys into the backup's namespace. If you rotate the keys later, update the [existing copies](https://oss.zeabur.com/docs/zeabur/cluster/s3-destinations) as well.
+
+## Review and apply changes
+
+Values a review carries encrypted use AES-256-GCM for encryption and authentication. They're bound to the object, the username and groups, and are valid for 10 minutes. Replacing the plan key invalidates all such values that haven't been applied. `zeaburctl ui` generates a new key each time it starts.
+
+Before applying changes, Zeabur OSS rereads the objects, checks their versions, and dry-runs each write with the user's current permissions. The actual writes include `resourceVersion` or deletion preconditions. If an object has changed in the meantime, the write won't proceed.
+
+Zeabur OSS writes multiple objects in sequence. If a later write fails, earlier successful writes remain in the cluster. Check the current state against the applied items listed in the error message, then **Review changes** again.
+
+## Service security
+
+New projects set Pod Security `enforce`, `audit`, and `warn` to `baseline`, so developers can deploy images that need root. A service set to **Strict** runs as non-root, can't escalate privileges, drops all capabilities, and uses the `RuntimeDefault` seccomp profile.
+
+When you add a Docker image service, Zeabur OSS reads the image's `User`. It selects **Strict** for a numeric UID other than 0, such as `101` or `1000:1000`. It selects **Compatible** if no user is specified, or if the user is `root`, `0`, or a username such as `nginx`. The form explains the choice, and you can change it before creating the service. For Git deployments, Railpack images run as UID 1000 and default to **Strict**. Dockerfile deployments default to **Compatible**, which you can also change. Services imported from Compose use **Compatible**.
+
+Switching an existing service between **Strict** and **Compatible** affects only that service. It doesn't change namespace labels or require admin rights. Applying the change replaces the service's replicas. The chart's `zeabur-project-namespace` policy still prevents developers from changing namespace labels, including any Pod Security labels.
+
+Projects that an administrator has explicitly set to `restricted` still reject root containers. Service settings display: “This project allows only Strict services, so a Compatible one won't start. Ask an admin to set the project's Pod Security level to baseline.” An administrator must run this once for each affected project's namespace:
+
+```sh
+kubectl label namespace <ns> \
+  pod-security.kubernetes.io/enforce=baseline \
+  pod-security.kubernetes.io/audit=baseline \
+  pod-security.kubernetes.io/warn=baseline --overwrite
+```
+
+If the cluster defaults unlabeled namespaces to `restricted`, as K3s and RKE2 do with the CIS settings, a project's own `baseline` labels override that default. `kube-system` and Zeabur OSS's own namespaces keep their existing settings.
+
+Pod Security doesn't control networking. For connections between projects, see the next section.
+
+## Networking between projects
+
+Zeabur OSS's trust boundary is the entire cluster: everyone who can sign in is a trusted user, and Zeabur OSS has no concept of teams. Use separate clusters for people who don't trust each other. Network isolation between projects limits the impact of incidents: if a service fails or is compromised, it can't connect directly to other projects.
+
+### What a new project includes
+
+Namespaces that contain platform components carry the label `zeabur.com/platform: "true"`. When this label exists in the cluster, Zeabur OSS writes three objects when creating a project:
+
+- A Namespace with the `zeabur.com/project` label and Pod Security labels.
+- A ServiceAccount named `default`, with `automountServiceAccountToken: false`. Replicas that don't specify a ServiceAccount don't receive a token. Workloads that need to call the Kubernetes API must specify their own ServiceAccount.
+- A NetworkPolicy named `zeabur-project`: every replica in the project accepts connections only from the following sources. Outgoing connections aren't restricted.
+  - Replicas in the same project.
+  - Namespaces labeled `zeabur.com/platform: "true"`, which contain platform components such as the Ingress controller, metrics collection, and database operators.
+  - `kube-system`, where k3s runs Traefik and ServiceLB.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zeabur-project
+  namespace: <project>
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels: {zeabur.com/platform: "true"}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+```
+
+Health checks from the kubelet on the same node don't need a rule. Traffic through public domains, NodePort, and LoadBalancer still arrives as usual.
+
+Platform components that send requests to URLs people choose, such as Alertmanager's notification webhooks, can reach every project's services.
+
+If no namespace in the cluster has this label, such as when you run `zeaburctl ui` directly on an existing cluster, Zeabur OSS can't identify platform namespaces. It doesn't write a connection rule, because that rule would block the Ingress controller. To enable isolation, first label the namespaces containing platform components:
+
+```sh
+kubectl label namespace traefik cert-manager zeabur.com/platform=true
+```
+
+Connection rules take effect only if the cluster's network plugin (CNI) supports them. K3s's built-in network policy controller and RKE2's Canal support them. KubeSolo's bridge CNI doesn't, so creating rules won't block any connections.
+
+### Allow connections from another project
+
+In the project's **Settings** → **Networking**, select **Let a project in**, or add a NetworkPolicy with kubectl. This example lets all replicas in `blog` connect to all services in `shop`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zeabur-allow-from-blog
+  namespace: shop
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: blog}
+```
+
+Connection rules can only allow traffic, not deny it, and rules from multiple NetworkPolicy objects are additive. This object only adds access from `blog`; it doesn't affect `zeabur-project`. To revoke access, delete it:
+
+```sh
+kubectl -n shop delete networkpolicy zeabur-allow-from-blog
+```
+
+Existing connections can stay open until they end or the service restarts.
+
+### Existing projects
+
+Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects, and suggestions on the project page offer an **Isolate** change. You can also apply the YAML above directly with kubectl.
+
+**Developer** users can modify or delete connection rules in their own projects. Deleting `zeabur-project` only opens their own project to other projects. `zeaburctl doctor` keeps flagging it.
+
+### Domains across projects
+
+Projects in the same cluster don't protect domains from each other. Two projects can configure the same domain. Traefik merges these routes, so requests may reach a service in the other project. Use separate clusters for teams that need to be kept apart.
+
+## Terminals
+
+### Container terminals and debug containers
+
+The container terminal uses your own `pods/exec` permission. It can read the volumes, secrets, and ServiceAccount tokens mounted in that container.
+
+For containers without a shell, Zeabur OSS adds a debug container. If the replica or container specifies a user, the debug container runs as that user. It drops all capabilities, shares the target container's process namespace through `targetContainerName`, and mounts the target container's volumes at the same paths. Kubernetes doesn't remove ephemeral containers. After you close the terminal, the debug container stays in the replica until the replica is replaced.
+
+### kubectl terminal
+
+Zeabur OSS provides `kubectl` and `helm` in a temporary tools replica. Both use the signed-in user's current token. Open a project's kubectl terminal from search. For a cluster-wide terminal, select **Open kubectl terminal** beside the title on the **Cluster** page. Zeabur OSS writes the kubeconfig through exec's standard input to an in-memory `emptyDir`. It doesn't appear in the replica's spec, environment variables, config files, or secrets.
+
+All tools replicas run in the chart-created `zeabur-terminals` namespace (`terminal.namespace`). kubectl defaults to the project where you opened the terminal. Zeabur OSS first asks kube-apiserver to confirm that you can run commands in the project's containers. A cluster-wide terminal requires a cluster administrator. Zeabur OSS then uses its own ServiceAccount to create the replica and open the terminal.
+
+> Until the token expires, Zeabur OSS itself, cluster administrators, administrators of the node running the replica, and accounts that a role binding lets run commands in replicas of every namespace (such as some operators' ServiceAccounts) can read this kubeconfig. Don't grant anyone else permissions in `zeabur-terminals`.
+
+Tools replicas run for at most 30 minutes by default. When the last terminal closes, Zeabur OSS deletes the kubeconfig immediately and deletes the replica 60 seconds later.
+
+### Node terminal
+
+The **Node terminal** uses a privileged replica, the host's PID, network, and IPC namespaces, and `nsenter` to enter the host with full root access. Actions in this terminal bypass **Review changes**.
+
+Only cluster administrators can use the node terminal. Its replica runs in a dedicated privileged namespace. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. Zeabur OSS deletes the replica when the terminal closes.
+
+## Metrics and historical logs
+
+Anyone with `get services/proxy` on a metrics store's Service can also query metrics for other projects in that store. Zeabur OSS in the cluster checks this permission for each user, then reads the default metrics store at its Service address. Stores chosen in Settings, and Zeabur OSS on your computer (`zeaburctl ui`, Zeabur Desktop), read through kube-apiserver's `services/proxy`.
+
+Any replica can connect to the VictoriaMetrics store from Zeabur Catalog until you add a NetworkPolicy. The cluster page offers it under **Missing setup**: press **Fix** to review it. The policy accepts connections only from the store's own vmagent and vmalert, Zeabur OSS, and Zeabur Proxy, so replicas in projects can't query it. Zeabur OSS on your computer still reads through `services/proxy`, so it shows usage history only when the store runs on the node that runs kube-apiserver.
+
+When Zeabur Proxy is enabled, it reads usage history from the default metrics store. Users must have `get metrics.proxy.zeabur.com` in the namespace. Each query also includes VictoriaMetrics' `extra_label=namespace=<Namespace>`, so it only returns series from that namespace. The Proxy exposes only the query, range query, series, label names, and label values APIs. It rejects export, federate, and TSDB status requests.
+
+When Zeabur Proxy is enabled, users must have `get logs.proxy.zeabur.com` in a namespace to read its historical logs, and queries are limited to that namespace. The chart disables the Proxy by default. Turn it on with `proxy.enabled` when VictoriaLogs or VictoriaMetrics is installed. Without VictoriaLogs, set `proxy.logs.enabled` to false, and the Proxy only provides usage history. Direct access to VictoriaLogs bypasses these checks. The VictoriaLogs store from Zeabur Catalog gets the same suggestion under **Missing setup** as the metrics store: its NetworkPolicy lets in only the store's own collector and vmagent, Zeabur OSS, and Zeabur Proxy. Without Zeabur Proxy, Zeabur OSS in the cluster checks `get services/proxy` on the store's Service for each user, then reads the store at its Service address.
+
+## Secret encryption and access logs
+
+### Encryption of stored secrets
+
+With secrets encryption on, K3s and RKE2 encrypt secrets using AES-CBC (`aescbc`), in SQLite on K3s and in etcd on RKE2. If someone copies the database, an etcd snapshot uploaded to S3, or the data directory, they only see encrypted secret values unless they also have the key and server token. Values start with `k8s:enc:aescbc:v1:<key-name>:`.
+
+Each server stores the keys with permissions `0600`, on the same disk as the data:
+
+- K3s: `/var/lib/rancher/k3s/server/cred/encryption-config.json`
+- RKE2: `/var/lib/rancher/rke2/server/cred/encryption-config.json`
+
+Anyone with the server's disk or root access can also get the keys. Disk encryption protects against this. Kubernetes automatically decrypts secrets when they're read through the API. Anyone whose RBAC permissions allow `get`, `list`, or `watch` on secrets can see their values. [Member permissions](https://oss.zeabur.com/docs/zeabur/reference/permissions) control this access.
+
+To check encryption, run this on a server:
+
+```sh
+sudo k3s secrets-encrypt status    # K3s
+sudo rke2 secrets-encrypt status   # RKE2
+```
+
+A healthy result shows `Encryption Status: Enabled`, `Server Encryption Hashes: All hashes match`, and the key currently in use.
+
+### Rotate encryption keys
+
+Back up the data and the server token before rotating keys. The steps differ between K3s and RKE2.
+
+#### K3s
+
+K3s stores data in SQLite, so there are no etcd snapshots. A backup is a copy of `/var/lib/rancher/k3s/server/db/`, made while `k3s` is stopped, plus the token at `/var/lib/rancher/k3s/server/token`. Restoring the copy needs that token. Store the token apart from the copy. See [K3s backup and restore](https://docs.k3s.io/datastore/backup-restore).
+
+1. Back up, then rotate the key:
+
+   ```sh
+   sudo systemctl stop k3s
+   sudo cp -a /var/lib/rancher/k3s/server/db /root/k3s-db-backup
+   sudo systemctl start k3s
+   sudo k3s secrets-encrypt rotate-keys
+   ```
+
+   Copy `/root/k3s-db-backup` and `/var/lib/rancher/k3s/server/token` off the server, to separate places.
+
+2. Run `sudo k3s secrets-encrypt status` repeatedly until `Current Rotation Stage` shows `reencrypt_finished`.
+
+For the full procedure, see [K3s secrets-encrypt](https://docs.k3s.io/cli/secrets-encrypt).
+
+#### RKE2
+
+Take an etcd snapshot before rotating keys. The snapshot includes the keys in use when it was taken, encrypted with the server token. To restore it on another host, you need the token from that time (`/var/lib/rancher/rke2/server/token`). See [RKE2 backup and restore](https://docs.rke2.io/datastore/backup_restore). Store the token separately from the snapshot so a leaked snapshot contains only encrypted data.
+
+1. Take a snapshot and rotate the key on one server:
+
+   ```sh
+   sudo rke2 etcd-snapshot save
+   sudo rke2 secrets-encrypt rotate-keys
+   ```
+
+   `rotate-keys` generates a new key and uses it to reencrypt all secrets.
+
+2. Run `sudo rke2 secrets-encrypt status` repeatedly until `Current Rotation Stage` shows `reencrypt_finished`.
+
+3. If there are several servers, restart each one in turn, including the one used above. Wait for the command to finish before moving to the next server:
+
+   ```sh
+   sudo systemctl restart rke2-server
+   ```
+
+After rotation, `status` shows a key named `aescbckey-<time>`, and values in etcd use the new key. For the full procedure, see [RKE2 Secrets Encryption](https://docs.rke2.io/security/secrets_encryption).
+
+### Who read a secret (audit logs)
+
+To find out who read `db-password`, run this on a server:
+
+```sh
+sudo grep '"resource":"secrets"' /var/lib/rancher/k3s/server/logs/audit.log \
+  | grep '"name":"db-password"' \
+  | jq -c 'select(.stage=="ResponseComplete") | {time: .stageTimestamp, user: .user.username, as: .impersonatedUser.username, verb, ns: .objectRef.namespace}'
+```
+
+On RKE2, replace `k3s` with `rke2` in the path. A `watch` records `ResponseStarted` when it begins and `ResponseComplete` only when it ends. A `list` or `watch` of all secrets in a namespace doesn't record a name. Remove the name-filtering line and filter by namespace instead.
+
+With the audit policy below, K3s or RKE2 records audit logs on each server. Only root can read the logs.
+
+| | K3s | RKE2 |
+| - | - | - |
+| Policy | `/etc/rancher/k3s/audit-policy.yaml` | `/etc/rancher/rke2/audit-policy.yaml` |
+| Log | `/var/lib/rancher/k3s/server/logs/audit.log` | `/var/lib/rancher/rke2/server/logs/audit.log` |
+
+Entries contain only request metadata, not request or response bodies.
+
+- **Secrets**: The log records every request from everyone, including nodes: `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete`. Each entry includes the user, the identity impersonated with `--as`, groups, source IP, user agent, operation, namespace, and name.
+- **Other resources**: The log records only creates, updates, and deletes by people and workloads. It skips reads, Events, Leases, token reviews, access reviews, health checks, and requests from nodes, the API server, controller manager, scheduler, and kube-proxy.
+
+Both rotate the file at 100 MB, keep at most 10 old files, and retain them for at most 30 days. A single RKE2 server with little activity writes about 13 to 23 KB every 5 minutes, or less than 7 MB a day. To store logs elsewhere, collect this file with a log collection tool.
+
+## Domains for Zeabur OSS and Zeabur Identity
+
+Developers can create Ingress and HTTPRoute objects in their projects. Without restrictions, a developer could add a rule with a longer path on Zeabur OSS's domain, take over part of Zeabur OSS's address space, and send those requests to their own service. The chart therefore adds the `zeabur-system-hosts` admission policy (`systemHosts.enabled`, on by default). When a project creates or updates an Ingress or HTTPRoute, the policy checks that:
+
+- It doesn't use a domain already used by an Ingress in the `zeabur` or `zeabur-identity` namespace, including in `spec.tls`. When Zeabur OSS is served by an HTTPRoute (`httpRoute.enabled`), the domains of HTTPRoutes in the `zeabur` namespace count too.
+- It doesn't use a wildcard domain covering those domains. For example, if Zeabur OSS uses `zeabur.example.com`, the policy blocks `*.example.com`.
+- Every Ingress rule specifies a `host`, and every HTTPRoute has at least one `hostnames` entry. A route without a domain accepts requests for every domain, including Zeabur OSS's.
+- No Ingress sets `spec.defaultBackend`. A default backend accepts requests for every domain that no rule names.
+
+The policy reads the routes directly from these two namespaces. It doesn't need updating when Zeabur OSS or Zeabur Identity changes domains. Namespaces labeled `zeabur.com/platform: "true"` can omit domains, but still can't use Zeabur OSS's or Zeabur Identity's domains. The policy doesn't check updates that change only labels or annotations and leave `spec` alone. The policy also applies to administrators.
+
+The policy only checks writes. Routes that existed before installation remain. Use this command to find Ingress objects that use Zeabur OSS's domains or don't specify a domain, then fix them by hand:
+
+```sh
+kubectl get ingress --all-namespaces \
+  -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,HOSTS:.spec.rules[*].host'
+```
+
+To make the policy warn instead of block, change the binding to `Warn`. Zeabur Identity's binding is `zeabur-system-hosts-zeabur-identity`, and the binding for Zeabur OSS's HTTPRoute is `zeabur-system-hosts-httproutes-zeabur`; change them the same way:
+
+```sh
+kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
+  --type merge -p '{"spec":{"validationActions":["Warn"]}}'
+```
+
+To turn the policy off, set `systemHosts.enabled` to `false` in the chart. If you only delete the binding or policy, the next chart upgrade recreates it. Removing the chart removes the policy.
+
+### Check that the policy still blocks requests
+
+Check that both bindings still exist:
+
+```sh
+kubectl get validatingadmissionpolicybinding \
+  zeabur-system-hosts-zeabur zeabur-system-hosts-zeabur-identity \
+  -o custom-columns='NAME:.metadata.name,ACTIONS:.spec.validationActions'
+```
+
+Both rows should show `[Deny]` under `ACTIONS`.
+
+- `Warn`: Someone changed the policy to warn only. It won't block requests. Use the command below to restore `Deny`.
+- `NotFound`: The binding is missing. Upgrade the chart to recreate it. See [Upgrade with Helm](https://oss.zeabur.com/docs/zeabur/upgrade/steps#upgrade-with-helm).
+
+```sh
+kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
+  --type merge -p '{"spec":{"validationActions":["Deny"]}}'
+```
+
+Change `zeabur-system-hosts-zeabur-identity` the same way. With `httpRoute.enabled`, also check `zeabur-system-hosts-httproutes-zeabur`.
+
+## Report vulnerabilities privately
+
+Use [GitHub private vulnerability reporting](https://github.com/zeabur-oss/zeabur/security/advisories/new). Include the version or commit, how you're running it, the Kubernetes distribution and version, and steps to reproduce. Report Zeabur Identity vulnerabilities through [Zeabur Identity's private reporting](https://github.com/zeabur-oss/identity/security/advisories/new). Don't open a public issue, discussion, or pull request for a security vulnerability.

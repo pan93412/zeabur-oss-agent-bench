@@ -1,0 +1,100 @@
+# Create your first Build
+
+> Create a Build that points to a Git repository, and view the image and build results for each new commit.
+
+Create a `Build` that points to a Git repository. The controller builds an image for each new commit and writes the result to `status.latestImage`.
+
+### Create a Build
+
+Create a Namespace for the build, then the following `Build` to build the repository's Dockerfile with the `dockerfile` builder:
+
+```sh
+kubectl create namespace team-a
+kubectl apply -f - <<'EOF'
+apiVersion: builder.zeabur.com/v1alpha1
+kind: Build
+metadata: {name: whoami, namespace: team-a}
+spec:
+  source: {type: git, git: {url: https://github.com/traefik/whoami}}
+  builderRef: dockerfile
+EOF
+```
+
+`kubectl` prints `build.builder.zeabur.com/whoami created`.
+
+This example omits `ref`, so it tracks the repository's default branch. Check `status.resolvedRef` for the branch the controller resolved.
+
+`builderRef` supports these builders:
+
+| Builder | Purpose |
+| - | - |
+| `dockerfile` | Builds the repository's Dockerfile. |
+| `railpack` | Uses [Railpack](https://railpack.com) to plan builds for repositories without a Dockerfile. The resulting image runs as UID 1000 and can start under Pod Security `restricted`. |
+| `agent` | The [AI builder](https://oss.zeabur.com/docs/builder/builds/ai-builder): a model writes a Dockerfile for a repository the other two can't build. Off until you turn it on in the chart. |
+
+Use `spec.env` to pass build variables. You can specify values directly or read them from keys in a Secret. Zeabur Builder passes these values to the build as BuildKit secrets.
+
+### Check build status and logs
+
+Check the Build and its runs:
+
+```sh
+kubectl -n team-a get builds
+kubectl -n team-a get buildruns
+```
+
+`kubectl get builds` shows each Build's builder, source, revision, and readiness status. Add `-o wide` to view the image:
+
+```sh
+kubectl -n team-a get builds -o wide
+```
+
+`kubectl get buildruns` shows each build's phase, reason, start time, and end time.
+
+Wait for the first build to finish. With an empty build cache it can take a few minutes:
+
+```sh
+kubectl -n team-a wait --for=condition=Ready build/whoami --timeout=15m
+```
+
+Expected output:
+
+```text
+build.builder.zeabur.com/whoami condition met
+```
+
+If it times out, `kubectl -n team-a get buildruns` shows the phase and reason of each run.
+
+Build logs are in the Pod logs for that build's Job. The build step writes one JSON event per line, with each step's name, how many seconds it took and whether a line is stdout or stderr. To read it as text, run `kubectl -n team-a logs <pod> | jq -r '.text // .message // .name'`.
+
+## Verify the result
+
+After the build completes, the controller pushes the image to the following path in the registry:
+
+```text
+<registry.host>/<namespace>/<name>
+```
+
+`status.latestImage` records the image in this format:
+
+```text
+<repository>:<tag>@<digest>
+```
+
+Print it:
+
+```sh
+kubectl -n team-a get build whoami -o jsonpath='{.status.latestImage}{"\n"}'
+```
+
+The output looks like `<registry.host>/team-a/whoami:main-1761058800-3e1a9c2@sha256:…`.
+
+Each build has its own tag made up of the branch, Unix time, and commit. For example:
+
+```text
+main-1761058800-3e1a9c2
+```
+
+Deployment tools can sort this format with newer builds last. You can customize tags with `spec.output.tagTemplate` and `extraTags`.
+
+Once you have an image, continue with [Deploy the built image](https://oss.zeabur.com/docs/builder/builds/rollout).

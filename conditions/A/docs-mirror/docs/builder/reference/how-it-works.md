@@ -1,0 +1,83 @@
+# How it works
+
+> Learn how Zeabur Builder builds images from Git commits and manages build resources, caching, and isolation.
+
+Create a `Build` and specify a Git repository and builder. The controller builds an image for each new commit, pushes it to a container registry, and writes the image information to `BuildRun` and `Build`.
+
+## Build process
+
+### Resolve the Git commit
+
+The controller uses Git's smart HTTP or SSH protocol to resolve the `Build` ref to a commit.
+
+If you omit `ref`, the controller tracks the repository's default branch and writes the full ref name, such as `refs/heads/main`, to `status.resolvedRef`.
+
+### Create a BuildRun and Job
+
+When the controller finds a new commit, it creates a `BuildRun`, then creates a Job for that build.
+
+### Run the build
+
+The Job fetches the commit. If the builder provides a planner, the Job runs the planner first, then runs `buildctl` to connect to buildkitd in its Namespace.
+
+The controller starts buildkitd when needed. Dockerfile `RUN` steps execute in buildkitd, isolated from Pods, Services, and nodes.
+
+### Push the image and record the results
+
+After the build completes, the Job pushes the image to `<registry.host>/<namespace>/<name>` and writes the digest and tags to `BuildRun` and `Build`.
+
+The `Build` field `status.latestImage` records the image in the format `<repository>:<tag>@<digest>`.
+
+## Build resources per Namespace
+
+Each Namespace that runs builds has its own buildkitd, cache, certificate authority (CA), and registry path.
+
+The cache persists on the buildkitd volume between builds, so the contents of `RUN --mount=type=cache` can persist. These caches aren't pushed to the registry.
+
+buildkitd scales to zero after 10 minutes of inactivity.
+
+When you delete the Namespace, Kubernetes garbage collection deletes its buildkitd, cache and CA.
+
+A running buildkitd keeps its settings. If you change the cache size, storage class, build nodes or a Namespace's build limits, the first build after the Namespace's buildkitd has scaled to zero deletes it with its cache and creates it again with the new settings. If Kubernetes rejects the new buildkitd, the build fails with `InfraError` and Kubernetes' message.
+
+While a build waits for buildkitd to start, its message gives the cause, such as a volume that cannot attach or an image that cannot be pulled. If buildkitd is not ready within the time a build may run (1 hour by default), the build fails with `BuildkitdNotStarted`, and the message still gives the cause.
+
+## Build permissions and isolation
+
+Each build has one Job. The Job runs `buildctl` and doesn't need privileges.
+
+Each container of the Job requests 128 MiB of memory and may use up to 512 MiB (chart value `jobResources`). `RUN` steps run in buildkitd and count against `buildkitd.resources` instead. If a ClusterBuilder's planner sets `resources`, its `plan` container gets them in place of this memory.
+
+The Namespace annotation `builder.zeabur.com/build-memory`, such as `2Gi`, sets the memory limit of one build on buildkitd and of each container of the Job. If a container of the Job or buildkitd runs out of memory, the build fails with `OutOfMemory`. A raised limit reaches the Job at once, but buildkitd gets it only after it has been idle and is replaced. Until then, the `OutOfMemory` message says that buildkitd still has the old limit.
+
+## Custom resources
+
+Zeabur Builder uses three custom resources: `Build`, `BuildRun`, and `ClusterBuilder`. Their API version is `v1alpha1`.
+
+`Build` specifies the Git repository and builder. The controller creates a `BuildRun` for each new commit to record the build's status and results.
+
+The status of each `ClusterBuilder` shows the controller's per-build settings, which are the same for every builder: `buildDefaults` (the `requests` and `limits` of one build, each with `cpu` and `memory`), `buildCeiling` (the most CPU and memory one build may get, whatever a Namespace annotation asks; a missing value means no ceiling) and `defaultConcurrentBuilds` (builds a Namespace runs at once unless its annotation sets another number). buildkitd's container asks for the per-build values times the Namespace's concurrent builds.
+
+The controller gives free slots to the oldest waiting builds that fit their namespace limits. A full namespace does not reserve capacity in another namespace.
+
+```sh
+kubectl get clusterbuilder dockerfile -o jsonpath='{.status}'
+```
+
+## Check the results
+
+View the builder, source, revision, and readiness status of each Build:
+
+```sh
+kubectl get builds
+```
+
+Add `-o wide` to view the image.
+
+View the phase, reason, start time, and end time of each build:
+
+```sh
+kubectl get buildruns
+```
+
+Build logs are the logs from the Job's Pod. The build step writes one JSON event per line; `jq -r '.text // .message // .name'` reads them as text.

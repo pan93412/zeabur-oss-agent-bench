@@ -1,0 +1,38 @@
+{
+  "condition": "A",
+  "name": "before",
+  "description": "The skills zeabur and zeabur-install from zeabur-oss/zeabur main, the released CLIs without `guide`, and a frozen copy of the docs site they link to.",
+  "skills": {
+    "repository": "zeabur-oss/zeabur",
+    "commit": "ef00028d3bad078e9eb1de54b4d0fbcc5a708e51",
+    "paths": [
+      "skills/zeabur/SKILL.md",
+      "skills/zeabur-install/SKILL.md"
+    ]
+  },
+  "docs": {
+    "source": "https://oss.zeabur.com/llms.txt and every English page it lists",
+    "fetched": "2026-12-18",
+    "files": "docs-mirror.sha256"
+  },
+  "binaries": {
+    "zeaburctl": {
+      "version": "0.3.13",
+      "asset": "https://github.com/zeabur-oss/zeabur/releases/download/v0.3.13/zeaburctl-v0.3.13-linux-arm64.tar.gz",
+      "sha256": "5b1773797532c4927ae3b4f08e6f0473812181c89e06b4df860daa93b52f4304",
+      "sha256_binary": "b71bed5c06fd7493f59c4a1812c820d9f4048619e5e3e2e258554286f88331d9"
+    },
+    "zeabur-identityctl": {
+      "version": "0.3.13",
+      "asset": "https://github.com/zeabur-oss/identity/releases/download/v0.3.13/zeabur-identityctl-v0.3.13-linux-arm64.tar.gz",
+      "sha256": "af5e74226821ea9f504e4f6dc50b241d4e3e87549999374331045d2e322722be",
+      "sha256_binary": "37e6192a20742c3b4a7a5f84c05f9989a537839c4239cba4f477c7d7e4be4ce9"
+    },
+    "zeatend": {
+      "version": "0.1.8",
+      "asset": "https://github.com/zeabur-oss/zeatend/releases/download/v0.1.8/zeatend-v0.1.8-linux-arm64.tar.gz",
+      "sha256": "5b5cec07630353ef6029af9ed2a92dfb80372837b7618290d1116b6f7855a119",
+      "sha256_binary": "3e1e90d322fe2c8fb3315a2a5e752669d7fc3eeed55001ebf05d7bfbab42c81e"
+    }
+  }
+}

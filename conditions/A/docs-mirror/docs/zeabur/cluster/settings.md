@@ -1,0 +1,96 @@
+# Change the cluster name, domains, and usage history
+
+> Change the cluster name, usage history source, and sign-in settings in Settings, and domains for new services on the Cluster page. Each setting is stored in a config file.
+
+**Settings** in the sidebar holds settings shared across the cluster: **Cluster name**, **Usage history**, and **Sign-in**. The domains used for new service addresses are under **Cluster** → **Overview** → **Domains**. These settings are stored in config files. Anyone who can edit those config files, usually a cluster administrator, can change the settings.
+
+The language and theme under **Preferences** are stored only in your browser and don't affect anyone else.
+
+![Settings page showing Preferences, Cluster name, Sign-in settings, and Usage history from top to bottom](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/cluster-settings.avif)
+
+## Before you begin
+
+- Zeabur OSS must be installed in the cluster. When you run `zeaburctl ui` on your computer, Zeabur OSS doesn't save settings. It uses the cluster name from kubeconfig, and you must specify the usage history source with `--metrics-service`.
+- You need permission to update the `zeabur-settings` config file in the namespace where Zeabur OSS is installed (`zeabur` by default). You also need permission to create it when saving settings for the first time.
+
+## Change the cluster name
+
+The cluster name appears in the sidebar and on every page so you can tell clusters apart. Changing it doesn't change the cluster itself.
+
+### Enter a name
+
+Go to **Settings** → **Cluster name** and enter a new **Name**. It must be a single line with at most 63 characters. Click **Save**.
+
+### Restore the default
+
+Click **Use the default name** to restore the `clusterName` set during installation. If none was set, Zeabur OSS uses the hostname from its URL.
+
+## Choose a usage history source
+
+Service and node **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. Zeabur OSS reads it through the Kubernetes API with each person's own permissions. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
+
+Go to **Settings** → **Usage history** and enter the storage service's Kubernetes Service in **History source**, in the format `namespace/name:port`. The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. After you click **Save**, **Status** shows:
+
+| Status | Meaning |
+| - | - |
+| **Responding** | Data is readable. |
+| **Not found** | The Service doesn't exist, or the metrics component isn't installed yet. |
+| **No access** | You don't have permission to read this Service through the Kubernetes API. |
+| **Not responding** | The Service exists but doesn't respond to Prometheus API queries. |
+
+Anyone who can read the storage service directly can see metrics for all projects, so grant access only to people who can view the entire cluster. If you switch to another storage service, Zeabur Proxy doesn't read it. Project members no longer see usage history; only people with direct read access do. Click **Use the default** to restore the installation setting.
+
+## Set domains for new services
+
+Zeabur OSS suggests addresses for new services in the format `<service>-<project>.<domain>`. Go to **Cluster** → **Overview** → **Domains**, click **Edit**, use **Add domain** to add domains, and click **Save**. The first domain is the default. You can add up to 20 domains. Click **Go back to the install's domains** to restore the installation settings.
+
+Each domain shows whether its DNS points to this cluster. For the wildcard records to add, see [Configure DNS records](https://oss.zeabur.com/docs/zeabur/configure/dns).
+
+![Domains section on the Cluster page listing the application domain apps.example.com, marked as pointing to this cluster](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/cluster-domains.avif)
+
+## Sign-in settings
+
+**Settings** → **Sign-in** controls how long admin accounts can remain idle before they're signed out and whether they must use device-bound passkeys to sign in. These two settings are stored in the Zeabur Identity config file. For details and kubectl instructions, see [Permissions](https://oss.zeabur.com/docs/zeabur/reference/permissions).
+
+## Your account and passkeys
+
+**Settings** in the sidebar lists your username, groups, and project access. **Account** in the account menu opens the same page. It also holds your language, theme, and **Time zone**: this device's, or UTC as kubectl and most logs print times. With Zeabur Identity, **Connect from a terminal** gives a prompt to copy into a coding agent, which writes a kubeconfig for your own account; [Sign in with kubectl](https://oss.zeabur.com/docs/zeabur/deploy/from-outside#sign-in-with-kubectl) has the same steps. Zeabur Identity manages passkeys, linked accounts, and sessions. Click **Manage sign-in methods** to open Zeabur Identity, where you can add or remove passkeys and sign out other devices.
+
+Add a backup passkey on your phone so you can still sign in if you lose a device.
+
+## Make the same changes with kubectl
+
+The cluster name, usage history source, and domains are stored in the `zeabur-settings` ConfigMap in the `zeabur` namespace. Missing keys use the installation values. In `domain-suffixes`, put each domain on its own line or separate them with commas. The first domain is the default:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zeabur-settings
+  namespace: zeabur
+data:
+  cluster-name: tokyo-prod
+  metrics-store: observability/vmsingle-vm-victoria-metrics-k8s-stack:8428
+  domain-suffixes: |
+    apps.example.com
+    example.net
+```
+
+To restore a default, delete its key:
+
+```sh
+kubectl -n zeabur patch configmap zeabur-settings --type json -p '[{"op":"remove","path":"/data/cluster-name"}]'
+```
+
+The installation values come from the Chart's `clusterName`, `metricsStore.service`, and `domains.suffixes`.
+
+## Verify the changes
+
+- The sidebar shows the new cluster name.
+- **Status** under **Usage history** is **Responding**, and the service's **Usage** tab shows charts.
+- New service addresses use the first domain by default.
+- `kubectl -n zeabur get configmap zeabur-settings -o yaml` shows the values you set.
+
+## After removing Zeabur OSS
+
+Only Zeabur OSS reads these settings. Deleting `zeabur-settings` doesn't affect any services.

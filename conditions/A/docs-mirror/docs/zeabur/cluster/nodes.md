@@ -1,0 +1,144 @@
+# Add and maintain nodes
+
+> Add nodes, stop scheduling, move replicas off with kubectl drain, remove nodes, and safely open a node terminal when needed.
+
+Go to **Cluster** → **Overview** → **Nodes** to check each host's status. To run services on another host, see [Add a node](https://oss.zeabur.com/docs/zeabur/cluster/nodes#add-a-node). Before taking a host down for maintenance, select **Stop scheduling** from the node's action menu. When you also need to move replicas off the node, select **Move replicas off**.
+
+![Node list in the cluster overview](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/cluster-nodes.avif)
+
+With metrics-server installed, each node shows its memory in four parts: **System** (the operating system, the kubelet, and the container runtime), **Zeabur components** (replicas outside projects), **Services** (replicas in projects), and **Free**. They add up to the machine's memory. Below them, the node shows how much memory its replicas reserve of what replicas can get. When the kubelet reports memory pressure, the node shows **Out of memory**, and the kubelet stops replicas to free memory.
+
+## Before you begin
+
+- Prepare a new VM with root access. On K3s you can add workers only. On RKE2 you can add workers and servers, and three servers keep the control plane running when one goes down.
+- Keep all nodes with the same hosting provider in the same region. Different availability zones within that region are fine. Across providers or regions, latency slows down etcd, the Kubernetes API, and storage.
+- Stopping and resuming scheduling requires permission to modify Node objects. Run `drain` and `delete node` in the kubectl terminal with your own permissions. Opening a node terminal requires an admin account.
+
+Open these firewall ports between nodes:
+
+| Direction | K3s | RKE2 |
+| - | - | - |
+| To servers | TCP 6443 ([restrict the source](https://oss.zeabur.com/docs/zeabur/reference/security#kubernetes-api)) | TCP 9345, 6443 |
+| Between all nodes | TCP 10250, UDP 8472 (flannel VXLAN) | TCP 10250, 9099, UDP 8472 (Canal VXLAN) |
+| Between servers | None | TCP 2379–2381 |
+
+A K3s cluster that Zeabur OSS 0.2 set up uses Calico, with UDP 4789 in place of 8472. Allow the UDP port only between cluster nodes. Don't expose it to the internet. If the port is blocked, replicas on different nodes can't reach each other.
+
+## Add a node
+
+Zeabur OSS doesn't add nodes. On a cluster set up with Zeatend, follow Zeatend's [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes): it covers the ports to open, joining the new server, and revoking the token afterwards. On a cluster you set up another way, join the server with your distribution's own steps. When the node shows `Ready` under **Nodes**, new replicas can run on it.
+
+On RKE2, etcd needs a majority of servers to operate. To keep running with one server down, you need at least three servers. With only two, taking either server down stops the entire cluster. A K3s cluster has one server; when it goes down, the control plane stops until it returns.
+
+## Take a node down for maintenance
+
+### Reboot only
+
+Select **Stop scheduling** from the node menu. The node row shows that scheduling has stopped, and no new replicas are scheduled on the node. Existing replicas stay where they are. If you're only rebooting, this is enough. You don't need to run `drain`.
+
+You can also click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page and run:
+
+```sh
+kubectl cordon <node>
+```
+
+Replace `<node>` with the node name. Resume scheduling after the reboot.
+
+### Move replicas before maintenance
+
+Click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page. First, list the replicas on the node and the disks they use:
+
+```sh
+kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.metadata.namespace,POD:.metadata.name,PVC:.spec.volumes[*].persistentVolumeClaim.claimName
+```
+
+In the list, find the disks that use `local-path` volumes on this node. Their data exists only on this node and doesn't move with the replica.
+
+After checking, select **Move replicas off** from the node menu. Choose the options, then select **Run in kubectl terminal**. To check the command first, select **Fill in kubectl terminal** instead, then press Enter in the terminal. With the default options, the command is:
+
+```sh
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'
+```
+
+`drain` stops scheduling on the node and evicts replicas so their controllers can recreate them on other nodes. Replicas managed by DaemonSet stay where they are. Keep the following in mind:
+
+- `drain` respects PodDisruptionBudget. If eviction is blocked, it keeps retrying until eviction is allowed.
+- `--pod-selector='!zeabur.com/tools'` leaves out Zeabur's terminal pods, so the drain doesn't evict the kubectl terminal it runs in when that terminal is on this node.
+- `drain` stops when it encounters a replica that isn't managed by a controller. Once deleted, these replicas don't come back. Add `--force` to the end of the command only after confirming they're safe to delete.
+- `--delete-emptydir-data` clears the `emptyDir` scratch data of evicted replicas.
+- Replicas using this node's `local-path` volumes are also evicted. Recreated replicas can't use these volumes on other nodes and remain `Pending` until the original node returns. `drain` doesn't delete the data. For these replicas, the result is the same as taking the node down directly: they must wait for it to return.
+
+If Zeabur OSS itself runs on this node, the page disconnects for about a minute during `drain`. Refresh the page and sign in again. The kubectl terminal also disconnects; reopen it.
+
+Wait for `drain` to finish before taking the node down for maintenance.
+
+## Resume scheduling
+
+Once maintenance is complete and the node is running again, select **Resume scheduling** from the node menu.
+
+You can also click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page and run:
+
+```sh
+kubectl uncordon <node>
+```
+
+New replicas can now be scheduled on the node.
+
+## Remove a node
+
+**Don't remove the cluster's only node or its last control plane node.**
+
+First, follow [Move replicas before maintenance](https://oss.zeabur.com/docs/zeabur/cluster/nodes#move-replicas-before-maintenance) to move the replicas off. Data in `local-path` volumes exists only on this VM: after you remove the node, replicas using these volumes have nowhere to start.
+
+Then select **Remove node** from the node menu. Before you apply it, the plan warns when:
+
+- the node is the cluster's only node, or its last control plane node;
+- fewer than three control plane nodes are left, so losing one more stops the control plane;
+- replicas still run on the node;
+- replicas use volumes that exist only on the node.
+
+Removing a K3s or RKE2 server also removes it from etcd. With your own kubectl, the same steps are:
+
+```sh
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+kubectl delete node <node>
+```
+
+Next, sign in to the removed VM and run:
+
+```sh
+sudo zeatend uninstall
+```
+
+On a node you joined without Zeatend, run the distribution's uninstall script instead, such as `k3s-agent-uninstall.sh`.
+
+**After deleting the Kubernetes node, you must also complete the uninstall on the VM.** Until you do, the VM rejoins the cluster whenever `k3s-agent` or RKE2 restarts.
+
+Volumes under `/var/lib/zeabur/storage` remain on the VM. Add `--delete-volumes` only after confirming you no longer need the data.
+
+If the cluster runs Longhorn, it keeps a node entry for the deleted node. Longhorn won't delete a node that still has replicas. Make sure every volume has a healthy replica on another node, then run:
+
+```sh
+kubectl -n longhorn-system patch nodes.longhorn.io <node> --type=merge -p '{"spec":{"allowScheduling":false}}'
+for r in $(kubectl -n longhorn-system get replicas.longhorn.io -o jsonpath='{range .items[?(@.spec.nodeID=="<node>")]}{.metadata.name}{"\n"}{end}'); do kubectl -n longhorn-system delete replicas.longhorn.io "$r" --wait=false; done
+kubectl -n longhorn-system delete nodes.longhorn.io <node>
+```
+
+## Open a node terminal
+
+A **Node terminal** opens a shell with full root access on the host. Sign in with an admin account and click **Node terminal** in the node row. Review the terminal replica that will be created and the time limit, then click **Open terminal**.
+
+> The node terminal can modify every file, process, and network interface on the host. Actions in this terminal bypass Zeabur OSS and Kubernetes permission checks and can't be undone.
+
+The node records an event with who opened the terminal and when.
+
+When you close the terminal, Zeabur OSS removes the terminal replica. A terminal replica lasts at most 30 minutes. If one remains, click **Remove terminal replica** in the terminal replica list below the node, review the change, and confirm.
+
+## Common failures
+
+- Can't reach the server when joining: Run `sudo zeatend plan` on the new VM; it checks each port. The VM must reach the server on TCP 6443 (K3s) or TCP 9345 and 6443 (RKE2), along with the other ports in the table above.
+- The new node is ready, but services on different nodes can't reach each other: Check UDP 8472, or 4789 on a K3s cluster that Zeabur OSS 0.2 set up, and whether network policies allow traffic from the new node.
+- `drain` is stuck: It's waiting for PodDisruptionBudget to allow eviction or has stopped at a replica that isn't managed by a controller. Run `kubectl get pdb -A` to see which budget is blocking eviction, resolve it, and run the command again.
+- A replica is `Pending` on the new node: It uses a `local-path` volume on the old node and must wait for that node to return.
+- A terminal replica **Can't start**: Check its events. A failed image download is a common cause.
+- After a server node's address changes or you replace the server nodes, **History** in logs and usage stops loading: Zeabur Proxy may reach kube-apiserver only at the addresses it had when you installed or last upgraded Zeabur OSS. Run `helm upgrade` the Zeabur OSS release with the same values, as in [Upgrade](https://oss.zeabur.com/docs/zeabur/upgrade/steps), or list the new addresses in `proxy.apiServer`.

@@ -1,0 +1,93 @@
+# Run a Build in three steps
+
+> Use the Build manifest in GitHub Actions, test the local image and choose a destination registry.
+
+For a single app at the repository root, use [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/github-actions/quickstart). To build a subdirectory or run tests before publishing, use the three actions below in the **same job**. They share a directory and a loopback registry on the runner.
+
+## Choose the build context
+
+Save this as `.github/build.yaml`. Replace `acme/shop` with the checked-out repository. This builds `apps/web/docker/Containerfile` with `apps/web` as the Docker context. To use Railpack, set `builderRef: railpack` and remove `dockerfile`.
+
+```yaml
+apiVersion: builder.zeabur.com/v1alpha1
+kind: Build
+metadata:
+  name: shop-web
+spec:
+  source:
+    type: git
+    git:
+      url: https://github.com/acme/shop
+    contextDir: apps/web
+    dockerfile: docker/Containerfile
+  builderRef: dockerfile
+  output:
+    tagTemplate: 'web-{{.ShortSHA}}'
+    extraTags: [latest]
+```
+
+## Choose when to build
+
+Save this as `.github/workflows/web.yml`. Replace `main` with the default branch. For ARM64, change the runner to `ubuntu-26.04-arm`.
+
+```yaml
+name: Build web
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - '.github/build.yaml'
+      - '.github/workflows/web.yml'
+
+permissions: {}
+jobs:
+  web:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/builder/actions/plan@v0.3.8
+        id: plan
+        with:
+          manifest: .github/build.yaml
+      - uses: zeabur-oss/builder/actions/build@v0.3.8
+        id: build
+        with:
+          state: ${{ steps.plan.outputs.state }}
+      - name: Check the image before publishing
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{.Config.User}}'
+      - uses: zeabur-oss/builder/actions/publish@v0.3.8
+        id: publish
+        with:
+          state: ${{ steps.plan.outputs.state }}
+```
+
+GitHub handles triggers, concurrency and history. The Build CR has no `watchPaths` field. Adding `shared/**` to `on.push.paths` makes changes there trigger the job, but Docker still cannot copy files outside `apps/web`. If the build needs shared files, remove `contextDir`, set `dockerfile: apps/web/docker/Containerfile` and adjust the Dockerfile’s COPY paths for the repository root.
+
+## Control publication
+
+The build step stages an image locally. Add tests before publish. A failing step prevents publication. By default this example pushes `ghcr.io/acme/shop-web` with the tags `web-<short SHA>` and `latest`. Use `steps.publish.outputs.image` for deployment and `steps.publish.outputs.digest` for provenance. The action does not create an attestation automatically.
+
+For another registry, sign in with Docker before publish. Add `image: registry.example.com/team/web` and `auth: docker` beside the publish step’s `state`. Omit the tag. Use an isolated Docker configuration with inline credentials. The publishing container cannot invoke host credential helpers.
+
+## Reuse the build cache
+
+Each runner starts with an empty cache. With plan's `cache` input, on by default, the runner keeps buildkitd's state between runs in the Actions cache, as each namespace's buildkitd keeps it on a volume in the cluster. The state holds the image layers and the cache mounts, Railpack's package caches among them.
+
+Only builds of the default branch save the state. Builds on other branches restore it but never save it, so a branch cannot change what the default branch reuses. buildkitd keeps up to 2 GB and removes the oldest records first. Set `cache: false` on plan, or on the reusable workflow, to build without it.
+
+## Pass secrets
+
+Each job plans again. The runner directory in `state` exists only in this job. Do not pass it to another.
+
+Map `spec.env[].valueFrom.secretKeyRef` by name and key using the `secrets-json` input on plan and build, for example a GitHub secret containing `{"npm":{"token":"…"}}`. For `builderRef: agent`, pass `provider`, `model` and `model-key` to plan only. Read [the model configuration guide](https://oss.zeabur.com/docs/builder/github-actions/agent) first.

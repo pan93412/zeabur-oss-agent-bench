@@ -1,0 +1,195 @@
+# Build with the AI builder
+
+> When a repository has no Dockerfile and Railpack can't build it, turn on the AI builder. A model writes a Dockerfile that builds, and later builds reuse it.
+
+With the AI builder (`builderRef: agent`), a model reads the code, writes a Dockerfile and trial-builds it. Then the run builds and pushes the image as usual. Later runs reuse that Dockerfile and do not call the model.
+
+Use `dockerfile` when the repository has a Dockerfile, and `railpack` when Railpack knows its language. Use the AI builder when neither builds it. It needs an API key from a model provider, and each Dockerfile it writes uses tokens.
+
+Setup takes three steps: save the key, turn the AI builder on in the chart, and set the Build's `builderRef` to `agent`. The Zeabur OSS interface can't pick the AI builder yet ([zeabur-oss/zeabur#1021](https://github.com/zeabur-oss/zeabur/issues/1021)), so these steps use `kubectl` and `helm`.
+
+### Create the Secret with the model API key
+
+Get an API key from your model provider and save it as `./model-key`. This example uses Anthropic and the `team-a` Namespace, where the Build lives:
+
+```sh
+kubectl -n team-a create secret generic model --from-file=anthropic=./model-key
+```
+
+Every Namespace with a Build on the `agent` builder needs this Secret. Only the run's plan container gets the key.
+
+### Turn on the AI builder
+
+Upgrade the chart, keep your values and turn on `agent`:
+
+```sh
+helm upgrade builder oci://ghcr.io/zeabur-oss/charts/zeabur-builder --version <version> \
+  -n builder-system --reuse-values \
+  --set agent.enabled=true --set agent.provider=anthropic --set agent.model=claude-sonnet-5-5 \
+  --set agent.auth.type=apiKey --set agent.auth.apiKey.name=model --set agent.auth.apiKey.key=anthropic
+```
+
+The chart installs a ClusterBuilder named `agent`. To send requests to another endpoint of the same API, such as a proxy, also set `agent.baseUrl`.
+
+### Point a Build at the AI builder
+
+Set `spec.builderRef` to `agent`:
+
+```yaml
+apiVersion: builder.zeabur.com/v1alpha1
+kind: Build
+metadata: {name: node-hello, namespace: team-a}
+spec:
+  source: {type: git, git: {url: https://github.com/heroku/nodejs-getting-started, ref: main}}
+  builderRef: agent
+```
+
+## Sign in without an API key
+
+With Anthropic and OpenAI, a run can exchange a Kubernetes service account token for a short-lived access token, so no Namespace stores an API key. First register the cluster with the provider as in "Use a service account token instead of an API key" in [Run the AI builder outside a cluster](https://oss.zeabur.com/docs/builder/reference/ai-dockerfile). Use the subject `system:serviceaccount:<namespace>:builder-agent`.
+
+Create that ServiceAccount in each Namespace with a Build on the `agent` builder:
+
+```sh
+kubectl -n team-a create serviceaccount builder-agent
+```
+
+Set `agent.auth` in the chart values. For Anthropic:
+
+```yaml
+agent:
+  enabled: true
+  provider: anthropic
+  model: claude-sonnet-5-5
+  auth:
+    type: anthropicFederation
+    anthropicFederation:
+      serviceAccountName: builder-agent
+      federationRuleId: fdrl_…
+      organizationId: …
+```
+
+Add `workspaceId` when the rule has several workspaces. `serviceAccountId` is optional. For OpenAI:
+
+```yaml
+agent:
+  enabled: true
+  provider: openai
+  model: gpt-5.5
+  auth:
+    type: openaiFederation
+    openaiFederation:
+      serviceAccountName: builder-agent
+      identityProviderId: …
+      serviceAccountId: …
+```
+
+Only the plan container mounts the token, and only for the provider's audience. The run gets no token for the Kubernetes API. While the ServiceAccount is missing, the run waits with `ModelKeyMissing`.
+
+### Another token endpoint
+
+With another provider, `tokenExchange` sends the service account token to any OAuth 2.0 token endpoint as a form and uses the `access_token` of the reply as a bearer token. The reply must have `token_type` `Bearer` and `expires_in`. The run gets a new token before the old one expires.
+
+- `audience`: the audience of the service account token that the token endpoint accepts.
+- `url`: the token endpoint. It must start with `https://`.
+- `subjectField`: the form field that carries the service account token.
+- `form`: the other form fields, sent as they are. The ClusterBuilder is not a Secret, so put no secret in `form`.
+
+The model API must accept the access token as `Authorization: Bearer`. For Azure OpenAI with Microsoft Entra ID, add a federated credential to an app registration with the cluster's issuer, the subject `system:serviceaccount:<namespace>:builder-agent` and the audience `api://AzureADTokenExchange`. Entra must reach the issuer's discovery document. Give the app the role Cognitive Services OpenAI User on the resource. Then set `agent.auth`:
+
+```yaml
+agent:
+  enabled: true
+  provider: openai
+  model: <deployment>
+  baseUrl: https://<resource>.openai.azure.com/openai/v1/
+  auth:
+    type: tokenExchange
+    tokenExchange:
+      serviceAccountName: builder-agent
+      audience: api://AzureADTokenExchange
+      url: https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token
+      subjectField: client_assertion
+      form:
+        grant_type: client_credentials
+        client_id: <application client ID>
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        scope: https://cognitiveservices.azure.com/.default
+```
+
+A model API that does not take a bearer token, such as Amazon Bedrock with AWS Signature Version 4, needs a gateway that does: set `agent.baseUrl` to the gateway and sign in to it with an API key or a token exchange.
+
+## Read the result
+
+List the Build's runs, then read `status.plan` of one of them:
+
+```sh
+kubectl -n team-a get buildrun -l builder.zeabur.com/build=node-hello
+kubectl -n team-a get buildrun <run> -o jsonpath='{.status.plan}'
+```
+
+The first run of `node-hello` reported:
+
+```json
+{"dockerfile":"agent","inputTokens":10616,"language":"Node.js","modelCalled":true,"outputTokens":704,"port":5006,"runtimeVariables":["PORT"],"version":"24.9"}
+```
+
+| Field | Meaning |
+| - | - |
+| `dockerfile` | Where the Dockerfile came from: `repository` (the repository's own), `previous` (the last good one) or `agent` (the model wrote it). |
+| `modelCalled`, `inputTokens`, `outputTokens` | Whether the model was called, and the tokens it used. |
+| `language`, `version`, `port`, `buildVariables`, `runtimeVariables` | What the model found: the language and its version, the port, and the variables the build and the app read. |
+
+The plan step's log has the whole Dockerfile, and its last line is the same report:
+
+```sh
+kubectl -n team-a logs job/<run> -c plan
+```
+
+What the model may read and its limits are in [Run the AI builder outside a cluster](https://oss.zeabur.com/docs/builder/reference/ai-dockerfile).
+
+## Later runs
+
+Each run that writes a new Dockerfile pushes its plan, the Dockerfile and what the agent reported, next to the Build's images, tagged `zeabur-plan-<Build uid>`. The Build records it in `status.plan`:
+
+```sh
+kubectl -n team-a get build node-hello -o jsonpath='{.status.plan}'
+```
+
+Later runs build that Dockerfile and do not call the model. Such a run reports `"dockerfile":"previous"` and `"modelCalled":false`, uses no tokens, and keeps the port, language and variables of the run that wrote it. Its status shows `"planSource":"saved"` and the plan's digest in `planDigest`.
+
+If the saved Dockerfile no longer builds, for example after a dependency changed, the run fails. To have the model write a new one, annotate the Build with `fresh`:
+
+```sh
+kubectl -n team-a annotate build node-hello builder.zeabur.com/plan=fresh
+```
+
+While the annotation is set, every run calls the model. After a run has built, remove it, and later runs reuse the new Dockerfile:
+
+```sh
+kubectl -n team-a annotate build node-hello builder.zeabur.com/plan-
+```
+
+## Commit the Dockerfile to the repository
+
+To take the Dockerfile out of the model's hands, fetch the saved plan with [oras](https://oras.land):
+
+```sh
+plan=$(kubectl -n team-a get build node-hello -o jsonpath='{.status.plan.image}')
+layer=$(oras manifest fetch "$plan" | jq -r '.layers[0].digest')
+mkdir plan && oras blob fetch --output - "${plan%@*}@$layer" | tar -xz -C plan
+```
+
+Commit both `plan/Dockerfile` and `plan/Dockerfile.dockerignore` to the repository. The second file keeps out the files the agent excluded, credentials among them; without it, a `COPY . .` copies them into the image. Then set the Build's `builderRef` to `dockerfile`. You can now change the files like any others.
+
+## Troubleshooting
+
+| What you see | What to do |
+| - | - |
+| The run waits with `ModelKeyMissing`, and its message names a missing Secret, key or ServiceAccount. | Create it, or add the key, in the Build's Namespace. The run starts by itself; no Job is created while it waits. |
+| The run fails with `PlanFailed`. | Read `status.plan.stopped` for the reason and `status.message` for what to do. |
+| `stopped` is `ModelKeyMissing` or `ModelFailed`. | Check the key or the federation, and `status.message`. A missing or refused key or service account token is `ModelKeyMissing`; a refused or failed request to the model API is `ModelFailed`. |
+| `stopped` is `SeveralApps`. | Set the app's folder in `spec.source.contextDir`. |
+| `stopped` is `NeedsBuildVariable`. | Set the variable that `status.message` names in `spec.env`. The agent's trial builds get it as a secret, so the next run can finish the Dockerfile. |
+| `stopped` is `NoAppFound`, `NeedsPrivateDependency` or `UnsupportedPlatform`. | `status.message` says what the app, its private dependency or its platform needs. |
+| `stopped` is `BudgetSpent` or `BuildKeepsFailing`. | Read `status.message`. `BudgetSpent` means a limit was reached: model calls, failed builds, time or tokens. |

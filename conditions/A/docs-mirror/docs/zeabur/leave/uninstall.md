@@ -1,0 +1,218 @@
+# Remove Zeabur OSS and keep services running
+
+> Remove the Zeabur OSS management interface while keeping applications, data, and Kubernetes components still in use.
+
+If you remove only the Zeabur OSS chart, existing services stay in Kubernetes and keep running under native controllers and operators. Keep dependencies such as ingress, certificates, storage, and backups, then manage services with kubectl, Helm, or your existing GitOps tools.
+
+If you opened the interface locally with `zeaburctl ui`, press `Ctrl-C` to close it. `zeaburctl ui` doesn't install anything in the cluster. Changes you've applied stay in the cluster.
+
+## Before you remove Zeabur OSS
+
+You need a kubeconfig with permission to manage the objects installed by Zeabur OSS. Make sure you can still access the cluster without the management interface after removing it.
+
+1. Connect to the target cluster with kubectl and check the context and current permissions. On a K3s or RKE2 server, you can use `/etc/rancher/k3s/k3s.yaml` (K3s) or `/etc/rancher/rke2/rke2.yaml` (RKE2), which root manages. Don't share these admin credentials with regular members.
+2. Record how Zeabur OSS was installed, its release name, and its namespace. The Helm examples below use release `zeabur` and namespace `zeabur`. Replace them with the actual names for your installation.
+3. Close any open container terminals, kubectl terminals, and node terminals, and apply or discard any reviewed changes. Removing Zeabur OSS disconnects these sessions and invalidates changes you haven't applied.
+4. Removal also stops the Zeabur Identity the chart installed, so nobody can sign in with its accounts. If members still need cluster access, arrange another way to sign in and [replacement RBAC and admission policies](https://oss.zeabur.com/docs/zeabur/leave/uninstall#member-permissions-and-admission-policies) first. Removal deletes the member roles provided by the chart and the member bindings created by Zeabur OSS.
+5. Back up important data with your existing backup tools. Check that the secrets, destinations, and controllers needed to restore it are still available. This process doesn't delete application volumes.
+
+On your computer, check the connection and record the current service state:
+
+```sh
+kubectl config current-context
+kubectl get nodes
+kubectl get namespaces -l zeabur.com/project
+kubectl get deployments,statefulsets,daemonsets,cronjobs,services,ingresses,pvc \
+  --namespace shop
+```
+
+Replace `shop` with the project you want to keep. Record the public URLs of important services and open each one before and after removal. Use existing clients to check database and object storage connections, too.
+
+On a K3s or RKE2 server without a separate kubectl, run the kubectl commands in the following sections on that server like this:
+
+```sh
+# K3s
+sudo k3s kubectl get nodes
+# RKE2
+sudo /var/lib/rancher/rke2/bin/kubectl \
+  --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes
+```
+
+## What stays and keeps running
+
+| Item | After removing Zeabur OSS |
+| - | - |
+| Application namespaces, Deployments, StatefulSets, Kubernetes Services, and CronJobs | Stay in place. Kubernetes continues to manage replicas and scheduling |
+| Ingress, HTTPRoute, certificates, and DNS settings | Stay in place. Routing and certificate renewal still need the existing ingress or Gateway, cert-manager, and DNS components |
+| Disks, PVs, and storage systems | Stay in place. They still need the storage driver, provisioner, or Longhorn |
+| Native CRs and secrets for databases and object storage | Stay in place. They still need their operators |
+| Builds, Git credentials, and auto-deploy settings | Stay in place. Future builds and automatic deployments still need Zeabur Builder, Keel if used, and the registry |
+| Backup schedules, backup credentials, and stored backups | Stay in place. They still need the database operators, K8up or Velero, and the backup destinations |
+| Reloader, monitoring, alerting, and notification settings | Stay in place and continue to run under their existing controllers |
+| Project `zeabur.com/project` labels and display information | Stay in place and don't affect workload execution |
+| Member RoleBindings and ClusterRoleBindings | `helm uninstall` leaves them in place; delete them yourself |
+| `zeabur-s3-destinations` | The chart marks this namespace to keep. Registered destinations and keys stay in it |
+| Zeabur Identity | The chart's Identity stops. Its accounts and signing keys stay in the `zeabur-identity` namespace. An Identity you run yourself (`identity.enabled=false`) keeps running |
+
+Backup keys have already been copied to the namespaces where the backups run. Backups don't read the S3 destination list at runtime. Deleting the list doesn't revoke those keys or delete remote backups.
+
+Maintenance pages and custom error pages have their own workloads, Kubernetes Services, and configuration in the project. Removing Zeabur OSS doesn't automatically route domains in maintenance mode back to the application. To restore traffic, follow [Maintenance mode](https://oss.zeabur.com/docs/zeabur/configure/maintenance) first.
+
+> To keep services running, don't run `zeatend uninstall`, `k3s-uninstall.sh` or `rke2-uninstall.sh`, delete project namespaces, disks, or operator CRDs, or uninstall ingress, cert-manager, storage operators, or database operators along with Zeabur OSS. These actions stop services or remove components needed for data access and ongoing maintenance.
+
+## Remove the management interface
+
+Remove it with the tool that installed it. If Flux or Argo CD still syncs Zeabur OSS, remove the Zeabur OSS installation from its configuration source first, then uninstall it with the original tool so the controller doesn't recreate it.
+
+### Helm installation
+
+First, check the release and the objects it manages:
+
+```sh
+helm list --all-namespaces
+helm status zeabur --namespace zeabur
+kubectl get deployments,services,ingresses,configmaps,secrets --namespace zeabur
+```
+
+Here, `get secrets` lists only names and summaries. Don't add `-o yaml`. After confirming that you've selected the Zeabur OSS release, uninstall it:
+
+```sh
+helm uninstall zeabur --namespace zeabur --wait
+```
+
+This removes the chart-managed Deployment, Kubernetes Service, Ingress or HTTPRoute, ServiceAccount, generated change key, and optional Proxy. It also removes member roles and namespace admission policies. Member bindings that Zeabur OSS created at runtime aren't part of the chart and stay in place. See [Member permissions and admission policies](https://oss.zeabur.com/docs/zeabur/leave/uninstall#member-permissions-and-admission-policies) for deletion instructions.
+
+OAuth client secrets you created in advance, externally supplied change keys, and CA config files aren't part of the chart and stay in place. Uninstalling the chart also leaves the `zeabur-settings` config file created through the interface. Check whether these objects are still needed, then delete them individually. You don't need to delete the entire namespace to remove the interface.
+
+## Check that services are still running
+
+Check the same project again:
+
+```sh
+kubectl get deployments,statefulsets,daemonsets,cronjobs,services,ingresses,pvc \
+  --namespace shop
+kubectl get pods --namespace shop
+kubectl get storageclasses
+```
+
+Applications and volumes are still in place, and public URLs and database connections work as they did before removal. The Zeabur OSS URL no longer serves the interface. Use kubectl, Helm, or your existing GitOps tools to change settings from now on.
+
+Check that database and backup operators are still running, then check backup results after the next scheduled run. Uninstalling the Zeabur OSS chart also uninstalls its Proxy. VictoriaLogs stays in place, but the Zeabur OSS entry point for historical logs is gone.
+
+## Member permissions and admission policies
+
+Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-namespace` ValidatingAdmissionPolicy and its binding.
+
+The chart also removes the `zeabur-system-hosts` policy and its bindings, so nothing stops a project from using Zeabur OSS's or Zeabur Identity's domain afterward. See [Zeabur OSS and Zeabur Identity domains](https://oss.zeabur.com/docs/zeabur/reference/security#domains-for-zeabur-oss-and-zeabur-identity).
+
+If members still need cluster access, replace the existing permissions with your own RBAC configuration first. Check what each role can actually read and write. If replacement roles keep `patch namespaces`, keep equivalent field restrictions as well. After the chart's policy is removed, RBAC alone can't restrict patches to the display name, description, and icon. Existing Pod Security and NetworkPolicy labels stay in place.
+
+When you remove Zeabur OSS with `helm uninstall`, member bindings stay in place. Once you've confirmed that the old permissions are no longer needed, delete them together:
+
+```sh
+kubectl delete rolebindings,clusterrolebindings --all-namespaces \
+  -l app.kubernetes.io/managed-by=zeabur,zeabur.com/member
+```
+
+If you run your own Identity (`identity.enabled=false`), other clients or kubeconfigs may still sign in as `zeabur:<username>`. Before deleting these bindings, check that those clients no longer depend on them.
+
+Uninstalling the chart also deletes the `zeabur-api-tokens` namespace. Its ServiceAccounts go with it, so every [API token](https://oss.zeabur.com/docs/zeabur/reference/api-tokens) stops working. The tokens' bindings stay in place. Delete them with:
+
+```sh
+kubectl delete rolebindings,clusterrolebindings --all-namespaces \
+  -l app.kubernetes.io/managed-by=zeabur,zeabur.com/api-token
+```
+
+## Clean up temporary tools and registered destinations
+
+### Terminal objects
+
+After closing terminals, list any remaining tools replicas and node terminal replicas. All tools replicas are in the `zeabur-terminals` namespace, which is deleted along with them when the chart is removed:
+
+```sh
+kubectl get pods --namespace zeabur-terminals -l zeabur.com/tools
+kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
+```
+
+Once you've confirmed that no terminals are in use, delete the remaining replicas using their actual names and namespaces from the list:
+
+```sh
+kubectl delete pod <pod-name> --namespace <namespace>
+```
+
+Tools replicas stop on their own when they reach their maximum runtime, but after Zeabur OSS is removed, nothing deletes their objects. Debug containers stay until the original replica is replaced. Restarting an application just to remove a debug container interrupts that replica. You can wait until the next deployment instead.
+
+Deleting a node terminal replica doesn't undo changes made to the host through that terminal.
+
+### S3 destinations
+
+`zeabur-s3-destinations` keeps registered destinations and keys. Leave it in place if you want to keep managing backups. Once you're sure you no longer need the list or the original credentials, inspect the objects, then delete this dedicated namespace:
+
+```sh
+kubectl get configmaps,secrets --namespace zeabur-s3-destinations
+kubectl delete namespace zeabur-s3-destinations
+```
+
+This deletes only the registration list and its secrets. It doesn't delete remote buckets, backups, or secrets already copied to other namespaces. To revoke a key, first update any backups that still use it, then disable it in the storage service.
+
+## Remove Zeabur Identity as well
+
+If you installed Zeabur OSS with `identity.enabled=false`, remove your own Identity through the source you installed it from. The rest of this section is about the Identity the chart installed.
+
+`helm uninstall` stops the Zeabur Identity the chart installed and keeps the `zeabur-identity` namespace, so a later install finds the same accounts. If other clients, user kubeconfigs, or automation still use Zeabur Identity, move them to a replacement authentication system first and confirm that you can manage the cluster without Identity. Then delete the namespace:
+
+```sh
+kubectl delete namespace zeabur-identity
+```
+
+The six Zeabur Identity CRDs stay in the cluster after that. Delete them once the namespace is gone. Identity's objects use no finalizers, so the deletion finishes right away.
+
+```sh
+kubectl delete crd \
+  users.identity.zeabur.com credentials.identity.zeabur.com \
+  oauthclients.identity.zeabur.com grants.identity.zeabur.com \
+  invitations.identity.zeabur.com upstreamproviders.identity.zeabur.com
+```
+
+kube-apiserver still trusts Identity's issuer. On a server set up with Zeatend, remove Identity's issuer from `apiServer.authenticationConfig` in `/etc/zeatend/config.yaml`, then run `sudo zeatend apply`. On a cluster you set up yourself, remove the issuer from kube-apiserver's authentication configuration.
+
+On a K3s server set up with Zeatend, `/etc/rancher/k3s/authentication/config.yaml` can still name the old issuer after `sudo zeatend apply`. Open it, and if it lists only Identity's issuer, delete it:
+
+```sh
+sudo rm /etc/rancher/k3s/authentication/config.yaml
+```
+
+Delete it only after `apply` has run, because K3s reads this file at start. Your applications keep running through the K3s restart.
+
+`helm uninstall` also leaves the `zeabur` namespace, which the chart's release lived in. Check that it is empty, then delete it:
+
+```sh
+kubectl get --show-kind --ignore-not-found --namespace zeabur \
+  "$(kubectl api-resources --verbs=list --namespaced -o name | paste -sd, -)"
+kubectl delete namespace zeabur
+```
+
+Skip this if you want to reinstall Zeabur OSS in the same namespace, or if the list still shows objects you need.
+
+## When you no longer need the cluster
+
+If you want to keep services running, stop after the earlier steps. Run the following command on the server only when you're sure you no longer need the entire cluster, have backed up important data, and have stored the credentials needed for restoration separately:
+
+```sh
+sudo zeatend uninstall
+```
+
+It lists what it removes and what stays, and asks before it starts. It removes K3s, RKE2 or KubeSolo with their data, and the files Zeatend wrote. All workloads on the cluster stop. Zeatend also takes over a server that Zeabur OSS 0.2 set up, so use the same command there. On a cluster you set up yourself, use the distribution's own uninstall script, such as `k3s-uninstall.sh`.
+
+`zeatend uninstall` keeps local-path data in `/var/lib/zeabur/storage` and replica data in `/var/lib/longhorn` unless you add `--delete-volumes`. Reattaching the original data directories to services also requires the corresponding PVs, disks, and storage system information. Confirm that you have backups you can restore before deciding what to do with these directories.
+
+To remove only a node that joined the cluster, follow [Remove a node](https://oss.zeabur.com/docs/zeabur/cluster/nodes#remove-a-node): drain and delete it with kubectl, then run `sudo zeatend uninstall` on that VM. Don't remove a node while services still need its local-path data.
+
+## If removal doesn't finish
+
+- Zeabur OSS reappears: Check whether Flux, Argo CD, a K3s/RKE2 HelmChart, or automation still has an installation source. Remove that source first, then uninstall Zeabur OSS with the original management tool.
+- A namespace is stuck in `Terminating`: Check the namespace status and the finalizers on remaining objects. Restore the corresponding controller or finish its cleanup first. Don't directly remove storage or database finalizers.
+- A service URL stops working after removal: Compare the Ingress or HTTPRoute, ingress controller, Gateway, certificates, and backend replicas. Check that you haven't deleted shared dependencies.
+- Members can't make changes, but services work: The chart's member roles and bindings have been removed. Grant permissions again through replacement RBAC.
+
+To reinstall the management interface, use the [existing cluster process](https://oss.zeabur.com/docs/zeabur/install/existing-cluster). Don't delete and recreate existing projects.

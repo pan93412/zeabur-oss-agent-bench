@@ -1,0 +1,57 @@
+# Release artifacts and verification
+
+> Learn which images, charts, and Sigstore signatures the release workflow produces, and verify them with cosign verify and gh attestation verify.
+
+Each release on [GitHub](https://github.com/zeabur-oss/builder/releases) is built, signed and attested by the release workflow. Its assets are the packaged chart, `digests.txt` and `SHA256SUMS` with its Sigstore bundle. You can use `cosign verify` to verify an image's signature before installing it.
+
+## Release workflow
+
+A `v<version>` tag triggers the release workflow, `.github/workflows/release.yml` of this repository:
+
+- Build images for `linux/amd64` and `linux/arm64`, and run smoke tests on a k3s cluster.
+- Publish `ghcr.io/zeabur-oss/builder`, `builder-job`, and `builder-railpack` to the registry by digest.
+- Pin these image digests in the chart, and push the chart to `oci://ghcr.io/zeabur-oss/charts/zeabur-builder`.
+- Sign all images and the chart with Sigstore's keyless signing, and attest their build provenance.
+
+After the workflow completes, maintainers publish the draft release.
+
+## Find the digests
+
+`digests.txt` lists every image, index and chart of a release by digest, one per line:
+
+```text
+builder linux/amd64  ghcr.io/zeabur-oss/builder@sha256:...
+builder index  ghcr.io/zeabur-oss/builder@sha256:...
+chart  ghcr.io/zeabur-oss/charts/zeabur-builder@sha256:...
+```
+
+`SHA256SUMS` covers `digests.txt` and the chart, and `SHA256SUMS.sigstore.json` is its signature. Verify it with the same identity as the images. You need cosign 3.0.5 or later:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/zeabur-oss/builder/\.github/workflows/release\.yml@' \
+  --certificate-github-workflow-repository zeabur-oss/builder \
+  --certificate-github-workflow-ref refs/tags/v<version>
+sha256sum --check SHA256SUMS
+```
+
+## Verify an image
+
+The signatures name the workflow that signed them, this repository's `release.yml`, and the tag it ran for. Releases up to v0.2.2 were signed by `release.yml` of `zeabur-oss/.github`; for those, use `zeabur-oss/\.github/\.github` in the identity and `zeabur-oss/.github/.github` in the signer workflow. Before installing, replace `<digest>` with the image's digest and `<version>` with the corresponding version, then run:
+
+```sh
+cosign verify ghcr.io/zeabur-oss/builder@sha256:<digest> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/zeabur-oss/builder/\.github/workflows/release\.yml@' \
+  --certificate-github-workflow-repository zeabur-oss/builder \
+  --certificate-github-workflow-ref refs/tags/v<version>
+```
+
+To verify the image's build provenance:
+
+```sh
+gh attestation verify oci://ghcr.io/zeabur-oss/builder@sha256:<digest> \
+  --repo zeabur-oss/builder \
+  --signer-workflow zeabur-oss/builder/.github/workflows/release.yml
+```

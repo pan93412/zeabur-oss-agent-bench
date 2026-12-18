@@ -1,0 +1,94 @@
+# Controller permissions
+
+> Understand the controller's cluster permissions and the limits of ValidatingAdmissionPolicy, and use kubectl to view and edit policies.
+
+Treat the controller as a cluster admin.
+
+## What the controller can do
+
+The controller's ServiceAccount has the following permissions:
+
+- Create Jobs in all Namespaces.
+- Read Secrets in all Namespaces, and create them and patch them (server-side apply). It cannot delete or replace a Secret.
+- Read ServiceAccounts in all Namespaces.
+- Create StatefulSets in its own Namespace (`builder-system` in the install guide), whose Pods get the `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE` capabilities.
+
+Anyone who gains control of the controller or its token can perform these operations.
+
+## Who is trusted with what
+
+A Namespace is the boundary between tenants. A Build can name only Secrets in its own Namespace, and the controller reads each one there. A person who may create a Build in a Namespace may use every Secret in that Namespace, as a person who may create a Pod there may. Give that right only to people you trust with the Namespace's Secrets.
+
+The controller still reads Secrets in every Namespace, so its token is as powerful as a cluster admin's.
+
+Each Secret the controller writes into a Namespace (a run's registry, Git and client certificate copies, and a Build's upload token) has the BuildRun or Build as its owner. Kubernetes deletes it with that object, so the controller does not delete Secrets.
+
+## Limit the controller to the Namespaces that build
+
+By default the chart binds the ClusterRole `<release>-zeabur-builder-namespace`, which holds the Secret and Job rights above, in every Namespace. On a cluster shared by several teams, turn that off:
+
+```sh
+helm upgrade builder -n builder-system oci://ghcr.io/zeabur-oss/charts/zeabur-builder --version <version> --reuse-values --set rbac.clusterWide=false
+```
+
+The chart then binds the role only in the controller's own Namespace. The controller still watches Jobs, Pods, Builds and BuildRuns in every Namespace, and reads Namespaces and ServiceAccounts, but it can read and write Secrets and create Jobs only where you bind the role. For each Namespace that builds, run:
+
+```sh
+kubectl create rolebinding zeabur-builder --clusterrole=builder-zeabur-builder-namespace \
+  --serviceaccount=builder-system:zeabur-builder --namespace=<namespace>
+```
+
+The ClusterRole is named `<release>-zeabur-builder-namespace`; the command uses the release name `builder` and the Namespace `builder-system` of the install guide. In a Namespace without the RoleBinding, a build fails with `InfraError`. Its message names the rights the controller lacks there, kube-apiserver's refusal and the ClusterRole to bind. If the Build names a Git credentials Secret, the Build's `SourceReady` condition shows kube-apiserver's refusal, such as `secrets "git-token" is forbidden`.
+
+## Limits of the two ValidatingAdmissionPolicies
+
+The Helm chart provides two ValidatingAdmissionPolicies that restrict which resources the controller's ServiceAccount can create.
+
+### Job policy
+
+`<release>-zeabur-builder-jobs` only permits Jobs that meet the build Job requirements:
+
+- Images are limited to `jobImage`, `railpackImage`, and `admissionPolicy.extraImages`.
+- Privileged mode, extra capabilities, and use of the host's network, PID, IPC, ports, or paths are prohibited.
+- Containers must run as non-root, without privilege escalation.
+- Jobs can mount only emptyDir and Secret volumes, their own build plan (a Pod annotation), and service account tokens for the audience of a model provider (Anthropic or OpenAI).
+- Jobs get no token for the Kubernetes API. Only an `agent` builder that signs in with federation runs Jobs as another ServiceAccount.
+- Jobs cannot be created in `kube-*` Namespaces, the controller's Namespace, the image registry's Namespace, or any Namespace in `admissionPolicy.extraDeniedNamespaces`.
+
+### StatefulSet policy
+
+`<release>-zeabur-builder-buildkitd` only permits StatefulSets in the controller's Namespace:
+
+- Images are limited to `buildkitdImage`.
+- Pods run in a user namespace (`hostUsers: false`). Privileged mode and capabilities other than `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE` are prohibited.
+- Use of the host's namespaces, ports, or paths is prohibited.
+- Volumes are limited to emptyDir, Secret, and ConfigMap.
+- Pods must use the Namespace's `default` ServiceAccount without a token.
+
+## What the policies don't block
+
+The policies don't stop anyone from reading Secrets in Namespaces that permit builds. A build Job can mount any Secret in its Namespace.
+
+## View and edit policies
+
+These policies are standard Kubernetes objects. You can view and edit them with `kubectl`.
+
+### View policies and bindings
+
+```sh
+kubectl get validatingadmissionpolicy,validatingadmissionpolicybinding
+```
+
+### Edit the Job policy
+
+The policy is named after the Helm release. With the release name `builder` from the install guide:
+
+```sh
+kubectl edit validatingadmissionpolicy builder-zeabur-builder-jobs
+```
+
+> `helm upgrade` rewrites the policies based on the chart values and overwrites your direct edits.
+
+## Use a custom ClusterBuilder
+
+If a custom ClusterBuilder uses a different planner image, you must add that image to `admissionPolicy.extraImages`.

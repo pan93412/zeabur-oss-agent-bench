@@ -1,0 +1,256 @@
+# Run the AI builder outside a cluster
+
+> Run zeabur-builder-agent on a repository without a Dockerfile to get one that passed a trial build, then use it with Zeabur Builder.
+
+When a repository has no Dockerfile, run `zeabur-builder-agent`. A model reads the code, writes a Dockerfile and trial-builds it on a BuildKit daemon (`buildkitd`). You only get a Dockerfile that built. On this page you run the command yourself. To have Zeabur Builder run it for a Build, see [Build with the AI builder](https://oss.zeabur.com/docs/builder/builds/ai-builder).
+
+## Run it
+
+### Build the tool and prepare BuildKit
+
+`zeabur-builder-agent` is not in a release yet. Enter the dev shell in the Zeabur Builder repository and build it:
+
+```sh
+nix develop
+cargo build --release -p zeabur-builder-agent
+export PATH="$PWD/target/release:$PATH"
+```
+
+The tool needs `buildctl` on your PATH; the dev shell has it. You also need a `buildkitd` the tool can reach. The next step passes its address with `--buildkit`.
+
+### Set the repository, the provider, the model and the output folder
+
+Replace `./my-app` with the folder of your app, and set the API key in the provider's own variable:
+
+```sh
+export ANTHROPIC_API_KEY=…
+zeabur-builder-agent --context ./my-app --buildkit tcp://127.0.0.1:1234 \
+  --provider anthropic --model claude-opus-5-5 --out ./plan
+```
+
+`--provider` takes the provider's name in Rig, the library the tool talks to models through. The name sets the endpoint, the API format and the key variable. `--model` is the model's name as the provider writes it, and may be a model released after this version of the tool. Use a capable model that supports tool calls, such as `claude-opus-5-5` on `anthropic` or `gpt-6.1-sol` on `openai`.
+
+| Provider | `--provider` | `--model`, for example | API format | Key variable |
+| - | - | - | - | - |
+| Anthropic | `anthropic` | `claude-opus-5-5` | Messages | `ANTHROPIC_API_KEY` |
+| OpenAI | `openai` | `gpt-6.1-sol` | Responses | `OPENAI_API_KEY` |
+| Google Gemini | `gcp.gemini` | `gemini-2.5-pro` | Gemini | `GEMINI_API_KEY` |
+| OpenRouter | `openrouter` | `anthropic/claude-opus-5.5` | Chat Completions | `OPENROUTER_API_KEY` |
+| DeepSeek | `deepseek` | `deepseek-v4-flash` | Chat Completions | `DEEPSEEK_API_KEY` |
+| Mistral | `mistral` | `mistral-large-latest` | Chat Completions | `MISTRAL_API_KEY` |
+| xAI | `xai` | `grok-4.7` | Responses | `XAI_API_KEY` |
+| Groq | `groq` | `llama-3.3-70b-versatile` | Chat Completions | `GROQ_API_KEY` |
+| Together AI | `together` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` | Chat Completions | `TOGETHER_API_KEY` |
+| Moonshot AI | `moonshot` | `kimi-k3` | Chat Completions | `MOONSHOT_API_KEY` |
+| Z.ai | `zai` | `glm-5` | Chat Completions | `ZAI_API_KEY` |
+| Ollama | `ollama` | `qwen3` | Chat Completions | `OLLAMA_API_KEY` (optional) |
+| llama.cpp, vLLM | `llamacpp` | `…` | Chat Completions | `LLAMACPP_API_KEY` (optional) |
+
+To reach a provider through a proxy, or a server you run yourself, set its URL with `--base-url`. For llama.cpp, vLLM and other servers with a Chat Completions API, use `llamacpp`; Ollama listens on `http://localhost:11434/v1` unless you set `--base-url`.
+
+Adjust the flags to your BuildKit setup:
+
+| Flag | Use |
+| - | - |
+| `--buildkit` | The address of `buildkitd`. |
+| `--tlsdir` | A folder with `ca.pem`, `cert.pem` and `key.pem`, when `buildkitd` uses mTLS. |
+| `--registry` | A registry images may come from. The default is `docker.io`, `ghcr.io`, `quay.io` and `gcr.io`. Repeat the flag to set your own list. |
+| `--secret` | A build variable that trial builds read with `RUN --mount=type=secret,id=NAME`. Pass its name and set its value in `ZB_SECRET_<NAME>`. Repeat the flag for each variable. |
+| `--out` | The output folder. The default is `/workspace/plan`; the example above uses `./plan`. |
+
+### Use the Dockerfile
+
+Build it with `buildctl`, with your repository as the context and `./plan` as the Dockerfile folder. Add `--output` to push the image:
+
+```sh
+buildctl --addr tcp://127.0.0.1:1234 build \
+  --frontend dockerfile.v0 \
+  --local context=./my-app \
+  --local dockerfile=./plan \
+  --opt filename=Dockerfile
+```
+
+You can also copy both files to the root of the repository, commit them, and use Zeabur Builder's `dockerfile` builder. `Dockerfile.dockerignore` stays next to the Dockerfile and keeps credential files out of the build:
+
+```sh
+cp ./plan/Dockerfile ./plan/Dockerfile.dockerignore ./my-app/
+```
+
+For the builder, see [Create your first Build](https://oss.zeabur.com/docs/builder/get-started/first-build).
+
+## Reuse the result next time
+
+If you did not commit the Dockerfile, pass the last output folder with `--previous` next time. The folder must hold `Dockerfile` and `Dockerfile.dockerignore`:
+
+```sh
+zeabur-builder-agent --context ./my-app --buildkit tcp://127.0.0.1:1234 \
+  --provider anthropic --model claude-opus-5-5 \
+  --previous ./plan --out ./next-plan
+```
+
+The tool picks the Dockerfile in this order and stops at the first that applies:
+
+1. The repository has a `Dockerfile` at its root: it is used as is, and the model is not called.
+2. The last result from `--previous` still builds: it is used as is, and the model is not called.
+3. Otherwise the model writes one. If the last result no longer builds, the model starts from that Dockerfile and the error it failed with.
+
+## Use a service account token instead of an API key
+
+With Anthropic and OpenAI, the tool can exchange a Kubernetes service account token for a short-lived access token, so the cluster stores no API key. This is workload identity federation ([Anthropic](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation), [OpenAI](https://developers.openai.com/api/docs/guides/workload-identity-federation)). The tool reads the same variables as the provider's SDKs. When `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set, the tool uses the key instead.
+
+These steps work for a cluster whose service account issuer cannot be reached from the internet, such as a default k3s cluster.
+
+For the AI builder, do the first two steps, then follow [Build with the AI builder](https://oss.zeabur.com/docs/builder/builds/ai-builder) instead of the third: the builder mounts the token and sets the variables.
+
+### Copy the cluster's issuer and keys
+
+```sh
+kubectl get --raw /.well-known/openid-configuration | jq -r .issuer
+kubectl get --raw /openid/v1/jwks
+```
+
+### Register the cluster with the provider
+
+| | Anthropic | OpenAI |
+| - | - | - |
+| Where | Console: an issuer, a service account and a federation rule | Organization settings, Security: a workload identity provider and a mapping |
+| Issuer | The issuer from the last step | The issuer from the last step |
+| Keys | Inline JWKS: the `keys` array | Uploaded JWKS: the whole object |
+| Audience | `https://api.anthropic.com` | `https://api.openai.com/v1` |
+| Subject | `system:serviceaccount:<namespace>:<name>` | `sub` = `system:serviceaccount:<namespace>:<name>` |
+
+The provider keeps a copy of the keys. Before the cluster rotates its service account signing key, upload the new JWKS to the provider. For Anthropic, create the federation rule with the `workspace:developer` scope, limit it to one workspace, and do not select `org:admin`.
+
+### Mount the token and set the variables
+
+Mount a projected token with the audience from the last step. For Anthropic:
+
+```yaml
+spec:
+  serviceAccountName: builder-agent
+  containers:
+    - name: agent
+      env:
+        - name: ANTHROPIC_FEDERATION_RULE_ID
+          value: fdrl_…
+        - name: ANTHROPIC_ORGANIZATION_ID
+          value: …
+        - name: ANTHROPIC_IDENTITY_TOKEN_FILE
+          value: /var/run/secrets/anthropic.com/token
+      volumeMounts:
+        - name: model-token
+          mountPath: /var/run/secrets/anthropic.com
+          readOnly: true
+  volumes:
+    - name: model-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: https://api.anthropic.com
+              expirationSeconds: 3600
+              path: token
+```
+
+| Provider | Variables |
+| - | - |
+| Anthropic | `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_IDENTITY_TOKEN_FILE`. Add `ANTHROPIC_WORKSPACE_ID` when the rule has several workspaces. `ANTHROPIC_SERVICE_ACCOUNT_ID` is optional. |
+| OpenAI | `OPENAI_IDENTITY_PROVIDER_ID`, `OPENAI_SERVICE_ACCOUNT_ID`, `OPENAI_IDENTITY_TOKEN_FILE` |
+
+## Read the result
+
+The tool prints the Dockerfile and writes:
+
+- `<out>/Dockerfile`
+- `<out>/Dockerfile.dockerignore`, except when the repository's own Dockerfile was used
+- `<out>/info.json`
+
+The last line on stdout is the same as `info.json`, so another program can read it.
+
+Claude Opus 5.5 wrote this Dockerfile for a small Node app with no dependencies:
+
+```dockerfile
+FROM node:22.20-alpine AS build
+WORKDIR /app
+COPY package.json ./
+COPY server.js ./
+
+FROM node:22.20-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=3000
+COPY --from=build --chown=node:node /app ./
+USER 1000
+EXPOSE 3000
+CMD ["node", "server.js"]
+```
+
+The `info.json` of the same run:
+
+```json
+{"source":"agent","details":{"port":3000,"language":"javascript","version":"22","versionSource":"package.json","buildVariables":[],"runtimeVariables":["PORT"],"notes":["No dependencies, so no npm install step is needed.","Runs as the non-root node user, UID 1000."]},"modelCalled":true,"inputTokens":8489,"outputTokens":644}
+```
+
+`source` is `agent`, so the model wrote this Dockerfile. `details` holds the port, the language, its version and where the version came from, the build and runtime variables, and the model's notes. The app listens on port 3000 and reads `PORT` at runtime.
+
+| Field | Content |
+| - | - |
+| `source` | `repository` for the repository's Dockerfile, `previous` for the last result, `agent` when the model wrote it. |
+| `details` | When the model wrote the Dockerfile: `port`, `language`, `version`, `versionSource`, `buildVariables`, `runtimeVariables` and `notes`. |
+| `reason`, `detail` | Why the tool stopped, and what to check. |
+| `modelCalled` | Whether the model was called. |
+| `inputTokens`, `outputTokens` | How many tokens the model read and wrote. |
+
+The exit code tells you what to do next:
+
+| Exit code | Result |
+| - | - |
+| `0` | The Dockerfile is ready to build. |
+| `2` | The tool stopped. `reason` and `detail` in `info.json` say why. |
+| `1` | The tool itself failed, for example when it cannot open the folder. |
+
+## When the tool stops
+
+With exit code `2`, act on `reason`. `detail` names what to check or holds the error.
+
+| `reason` | What to do |
+| - | - |
+| `ModelKeyMissing` | Set the variable that `detail` names, such as `ANTHROPIC_API_KEY`. If the provider refused the service account token, `detail` says what to check. |
+| `ModelFailed` | The model API refused the request or returned an error. Check the provider, the model name, the key or your quota against the API's message in `detail`. |
+| `NoAppFound` | The folder has no app to build, for example only a README. Add the app's code, or point `--context` at the app's folder. |
+| `SeveralApps` | The folder has several apps, such as a monorepo. Point `--context` at one of them. |
+| `NeedsBuildVariable` | The build needs the variable that `detail` names. Pass it with `--secret` and run the tool again. |
+| `NeedsPrivateDependency` | The build needs the private package or repository that `detail` names. Trial builds cannot reach private sources yet: write the Dockerfile yourself. |
+| `UnsupportedPlatform` | The app needs a platform BuildKit cannot build; `detail` names it. Build this app another way. |
+| `BudgetSpent` | The tool reached a limit. See the next section for which one. |
+| `BuildKeepsFailing` | 4 builds failed. Fix what the last build error in `detail` reports. |
+
+## Limits
+
+The tool enforces these limits itself:
+
+| Item | Limit |
+| - | - |
+| Model calls | 40 |
+| Failed builds | 4 |
+| Time per build | 10 minutes |
+| Time per run | 20 minutes |
+| Input tokens | 1,000,000 |
+
+## What the model can read
+
+The model reads the repository at `--context` with tools that list, read and search files. It cannot read files outside that folder. What it reads is sent to the model's vendor, so before you run the tool, check that the repository holds nothing you cannot send.
+
+The tool keeps these from the model:
+
+- `.git`
+- `.env` and `.env.*`, except `.env.example`, `.env.sample` and `.env.template`
+- `.npmrc`, `.netrc`, `.pypirc` and `.git-credentials`
+- `*.pem`, `*.key` and SSH keys
+- Dependency folders such as `node_modules`, `.venv`, `vendor` and `target`
+
+Every trial build leaves out the same credential files, even when the Dockerfile has `COPY . .`.
+
+The model sees the names of the build variables, not their values. When a trial build's output holds a value, the tool replaces it with the variable's name before the model reads the output.
+
+Trial builds pull images only from the allowed registries. The tool refuses other images, files downloaded with `ADD <url>`, Git sources and `RUN --network=host`. The tool ignores a `# syntax=` line in the Dockerfile and uses the Dockerfile frontend built into `buildkitd`. Trial builds push nothing.
+
+A trial build fails when its image runs as root or as a user name. The image must run as a numeric UID other than 0, such as `USER 1000`, so it starts under the restricted Pod Security profile (`runAsNonRoot`). To read the image's user, the tool gets the image from `buildkitd` and keeps only its config.

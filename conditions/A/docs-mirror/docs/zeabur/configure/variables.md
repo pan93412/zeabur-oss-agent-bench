@@ -1,0 +1,234 @@
+# Configure environment variables
+
+> Change the settings a service reads at startup, or let multiple services read the same config file or secret.
+
+When you finish this page, the service starts with the environment variables you set, such as `APP_URL` or `LOG_LEVEL`. When several services need the same values, put them in one config file or secret, and let each service choose which keys to read.
+
+**A change waits in a draft, you review it, and only then is it applied to the cluster**
+
+- **Edit**: Changes wait in a draft
+- →
+- **Review changes**: See every change first
+- →
+- **Apply**: The cluster changes
+
+![Variables tab for the web service](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/service-variables.avif)
+
+## Before you begin
+
+- You have a service and permission to edit it. If the service is marked as managed by Helm, Argo CD, or Flux, make changes in the original values or Git repository.
+- You know the variable names and values the app needs. These are the environment variables the service reads while it runs. For [Git deployments](https://oss.zeabur.com/docs/zeabur/deploy/git), edit build variables in the build settings.
+- Store passwords and API keys as secret variables. Values under **Environment variables** appear in the service settings. Only people with permission to read secrets can see the values of secret variables.
+
+## Edit variables for this service
+
+### Open the editor
+
+Open the project, select the service, then open **Variables** → **Edit**. Under **Environment variables**, edit a name or value, or click **Add a variable** to add a row. If the service has multiple containers, choose which container should read the new variable.
+
+![Environment variable editor: each row under Environment variables has an editable name and value, with Add variable below](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/variables-edit.avif)
+
+Paste multiple lines of `NAME=value` into the name field to add several variables at once. For a single container, you can also switch to the `.env` editor:
+
+```dotenv
+APP_URL=https://app.example.com
+LOG_LEVEL=info
+```
+
+The `.env` editor supports quotes, `export`, and `#` comments. Removing an existing line from the editor marks that variable for removal.
+
+### Review and apply
+
+Check the rows marked **New**, **Changed**, or **Removed**, then click **Review changes** at the bottom of the page. Confirm the containers, variable names, and any other pending settings, then apply.
+
+![Review screen before changing NODE_ENV to staging](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/variables-review.avif)
+
+Services that keep running replace their replicas with the new settings. Scheduled jobs read the new values starting with their next run.
+
+### Confirm the app reads the new settings
+
+Return to **Overview** and wait for the replicas to be ready. Then check the app's behavior or **Logs**, for example whether newly generated links use the new `APP_URL`.
+
+Before applying, click **Discard** to drop the changes. To undo changes you've already applied, restore the previous values, then review and apply again.
+
+## Keep a variable secret
+
+In the editor, click the lock icon at the end of a row. Choose one of the project's secrets, or **New secret** and a name such as `web-env`, then the key, which is the variable's name by default. You can't choose a key that the secret already holds or that another variable reads. A value with `$(…)` or `$$` can't move, because Kubernetes expands those only in a variable kept in the service settings. Click **Move**. The value goes in that secret, and the service reads it from there instead of keeping it in the service settings. The variable keeps its place, so it still takes effect over the same name in config files and secrets that the service reads in whole. Save as usual: the review lists the new value of the key, and creates the secret if it doesn't exist yet.
+
+The row then shows the secret and key under its value. A variable that reads a key of a secret or config file has no value field in the editor, and its name can't change. A secret's value shows as dots until you show it, and only people with permission to read secrets can show it. To change the value, click **Edit in the secret** or **Edit in the config file** under the row, and edit it in that source's editor. To move a variable back to the service settings, click the lock again. For a secret, show the value first. The key stays in the secret until you remove it there. The `.env` view holds only the variables kept in the service settings, so secret values never appear there as plain text.
+
+When the same name comes from more than one source, only one value takes effect: a variable in the list wins over a config file or secret read in whole, and of those, the one read later wins. The variables that don't take effect are crossed out, with the source that wins.
+
+![Moving STRIPE_SECRET_KEY to the secret web-env](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/variables-secret.avif)
+
+## Edit values from config files or secrets
+
+**Environment variables** lists the variables read from config files, and **Secret variables** lists the variables read from secrets, each with its source. Click a source name to open its editor. For a secret, each value stays hidden until you click its eye icon, and the copy button copies a value without showing it. For a binary value, the editor shows its size and a download button. You can also enter new values without showing the old ones. Use YAML to edit config file data marked **Binary**.
+
+First, check **Read by** at the top of the editor. For example, if both `web` and `worker` read `app-config`, changing its values from the editor opened in `web` changes the source for both services. The list also includes services that mount the source as a file.
+
+After editing a key or clicking **Add key**, submit the changes for review. When you open the source editor from a service page, it adds your changes to that service's draft. You still need to click **Review changes** at the bottom of the page and apply them.
+
+### Let running services read the new values
+
+After you edit a config file or secret, replicas that are already running keep reading the old values. The change review lists services that need a restart and services that may restart automatically.
+
+- To handle restarts manually, click **Restart** for each service that needs the new values, then check that its replicas are ready.
+- To handle restarts automatically, open the service's **Settings** → **Compute**, enable **Restart when its config files or secrets change**, then review and apply. The cluster needs Stakater Reloader, the component that restarts services when their settings change. Without it, the option alone restarts nothing.
+- Once enabled, the service restarts when the source changes, whether you edit it in Zeabur OSS or with another tool. If every service that reads the source has this option enabled, they'll restart together.
+
+**May still use the old value until restarted** means the source changed after a replica started. Expand the notice to see which replicas are affected. A completed Job doesn't run again when its source changes.
+
+## Let several services read the same values
+
+### Put the values in a secret
+
+In the first service, follow [Keep a variable secret](https://oss.zeabur.com/docs/zeabur/configure/variables#keep-a-variable-secret) to move the values into a secret, such as `app-secrets`. If a config file or secret already holds them, skip this step.
+
+### Let another service read it
+
+Open the other service's **Variables** tab and click **Read a config file or secret**. Select the config file or secret to read. The services that already read it appear below. If the service has multiple containers, select a container too.
+
+![The panel for reading a config file or secret, where you choose the source and keys to read](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/shared-variables-use.avif)
+
+- **All keys**: Every key becomes an environment variable, including keys added later.
+- **One key**: Select a **Key**, then set the **Variable name** in the container. For example, read `api-token` as `API_TOKEN`.
+
+This side panel has its own **Review changes** and apply steps. It doesn't add changes to the draft at the bottom of the service page. After you apply, long-running services replace their replicas, and the new replicas read these variables.
+
+### Confirm the service reads the source
+
+Check the source name under **Environment variables** or **Secret variables** in the service. Click the source name to open its editor, and confirm that **Read by** at the top lists every service. Once the new replicas are ready, check the app's settings.
+
+## Stop reading variables or remove settings
+
+For a variable set directly, click its row's remove button in **Edit**, then review and apply.
+
+For variables imported as a set, select **Stop reading** on the source row, then review and apply. This disconnects the service from the source but keeps the source.
+
+For a variable that reads a single key, select **Remove variable** next to the source, then review and apply. This removes only the variable from the service. The source and all its keys remain.
+
+A config file or secret that no service reads is marked **Unused** under **Other objects** in the project's sidebar. To delete it, open it, click **Delete** under **YAML**, review, and apply.
+
+## Verify the result
+
+On the **Variables** tab, variables set directly and variables read from config files appear under **Environment variables**. Variables read from secrets appear under **Secret variables**. Variables read from a config file or secret show their source names. **Read by** at the top of the source editor lists every service that reads it.
+
+## Troubleshooting
+
+| Message or result | What to do next |
+| - | - |
+| **Another variable already uses this name** or **A config file, secret, or Kubernetes already sets this name** | Edit the variable at its source, or choose another name. Only one value takes effect for variables with the same name in a container. |
+| **Read a config file or secret** is missing | The project has no config file or secret yet. Create one by following [Keep a variable secret](https://oss.zeabur.com/docs/zeabur/configure/variables#keep-a-variable-secret). This button also doesn't appear while you're editing the service's variables or when another tool manages the service. |
+| **You don't have permission to read secrets, so values are hidden.** | Revealing secret values needs its own permission, separate from permission to edit the service. See [Permissions](https://oss.zeabur.com/docs/zeabur/reference/permissions). |
+| The source changed, but the app still uses old values | Restart the services that read it. If automatic restarts are on, ask a cluster administrator to check that Reloader is running. |
+| The changes are marked as expired | Review the current source and values again, then apply the new changes. |
+
+If the app's public URL changes, also check its [domains](https://oss.zeabur.com/docs/zeabur/configure/domains) and variables such as `APP_URL`. Use [maintenance mode](https://oss.zeabur.com/docs/zeabur/configure/maintenance) to handle visitor traffic during maintenance.
+
+## Do the same with kubectl
+
+Environment variables are stored in the workload's Pod template, the settings the cluster follows to create each replica. Config files and secrets are standard ConfigMaps and Secrets. Zeabur OSS doesn't store a separate copy of this data. The examples below use project `demo` and service `web`.
+
+Setting and removing a variable directly changes the container's `env`:
+
+```sh
+kubectl -n demo set env deployment/web NODE_ENV=production
+kubectl -n demo set env deployment/web NODE_ENV-
+```
+
+A ConfigMap or Secret that two or more workloads read is shared. It needs no label. Every ConfigMap and Secret of the project appears in the list under **Read a config file or secret**:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: demo
+data:
+  APP_URL: https://app.example.com
+  LOG_LEVEL: info
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secrets
+  namespace: demo
+type: Opaque
+stringData:
+  api-token: change-me
+```
+
+How a service reads a ConfigMap or Secret is defined on the container. **All keys** uses `envFrom`, and **One key** uses `valueFrom` in `env`. **Restart when its config files or secrets change** sets the annotation `reloader.stakater.com/auto: "true"` on the workload itself, not its replica template. Only Deployment, StatefulSet, and DaemonSet support this option:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: web
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+    spec:
+      containers:
+        - name: web
+          image: nginxinc/nginx-unprivileged:1.29
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: api-token
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: LOG_LEVEL
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          envFrom:
+            - configMapRef:
+                name: app-config
+```
+
+To turn automatic restarts on or off, use annotate. This doesn't replace replicas:
+
+```sh
+kubectl -n demo annotate deployment web reloader.stakater.com/auto=true
+kubectl -n demo annotate deployment web reloader.stakater.com/auto-
+```
+
+If you change a source without Reloader, restart the services that read it manually:
+
+```sh
+kubectl -n demo rollout restart deployment/web
+```
+
+After you remove Zeabur OSS, Kubernetes continues to inject these variables into containers. Reloader is an independent component and continues to restart services based on the annotation.
+
+### Verify the settings
+
+Check the settings in the Pod template and the actual value in the container:
+
+```sh
+kubectl -n demo get deployment web -o jsonpath='{.spec.template.spec.containers[0].env}'
+kubectl -n demo get configmap,secret
+kubectl -n demo exec deploy/web -- printenv NODE_ENV
+```
+
+If `printenv` prints the new value, the replica started with the new settings. If it prints the old value, wait for the new replica to be ready, or restart it using the steps above.

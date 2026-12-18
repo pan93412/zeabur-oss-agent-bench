@@ -1,0 +1,20 @@
+# Security and support policy
+
+> Learn how to report security vulnerabilities privately and which releases receive security patches.
+
+If you find a security vulnerability, report it privately with **Report a vulnerability** on this repository’s GitHub page. Don’t open a public issue for security problems.
+
+## Report a vulnerability privately
+
+Select **Report a vulnerability** on this repository’s GitHub page to submit the issue through GitHub’s private vulnerability reporting feature.
+
+## Supported versions
+
+Only the latest release receives security patches. After a security patch ships, upgrade to it.
+
+## Prepare for upgrades
+
+Before an upgrade, read its release notes. Keep separate cluster administrator credentials and backups that you’ve tested by restoring them:
+
+- Follow [Keep an access path that bypasses Zeabur Identity](https://oss.zeabur.com/docs/identity/operations/emergency-access) to maintain a separate administrative access path.
+- Follow [Backup and restore](https://oss.zeabur.com/docs/identity/operations/backup-restore) to prepare and test backups.

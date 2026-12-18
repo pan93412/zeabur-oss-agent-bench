@@ -1,0 +1,53 @@
+# Get started with Zeatend
+
+> Zeatend turns a Linux server into a Kubernetes cluster with K3s, RKE2 or KubeSolo, adds nodes to it, and removes it again. Zeabur OSS then installs on that cluster.
+
+Zeatend sets up Kubernetes on your own Linux servers. Run it on a server, and from one configuration file it installs K3s, RKE2 or KubeSolo, hardened to the CIS benchmark. It also joins more servers to the cluster, upgrades and checks it, and removes it from a server.
+
+## Where Zeatend fits
+
+Each open-source Zeabur product does one job:
+
+| Product | Its job |
+| - | - |
+| Zeatend | Sets up the cluster on your servers: installs Kubernetes, adds nodes, upgrades and removes it. |
+| Zeabur OSS | The platform that runs on the cluster. You deploy and manage your services in it. |
+| Zeabur Identity | Sign-in. People sign in to Zeabur OSS and `kubectl` with their own accounts. |
+| Zeabur Catalog | The components and templates you add to the cluster and deploy from Zeabur OSS. |
+
+Zeatend's job ends once Kubernetes runs. It doesn't install Zeabur OSS: one `helm install` does that, and the Zeabur OSS docs show the command. An agent such as Claude Code or Codex can follow these pages for you. The [overview](https://oss.zeabur.com/docs/overview) explains these names.
+
+## What Zeatend does
+
+- Installs one of three distributions on a Linux server with systemd:
+  - **K3s**, the default. One server and as many workers as you add, or three servers on etcd, so the cluster keeps running when one server goes down.
+  - **RKE2**, for a control plane of three or more larger servers.
+  - **KubeSolo**, for one small server. It takes no other nodes, and it enforces no network policies, so Zeabur OSS projects on it aren't isolated from each other.
+- Checks the server first and stops when the server can't run the cluster: no root, no systemd, Docker on a KubeSolo host, ports in use, or too little disk space.
+- Downloads each distribution's files and checks them against digests built into Zeatend.
+- Prints the configuration and a join token that add another server to a K3s or RKE2 cluster.
+- Checks the server and the cluster at any time with `zeatend doctor`.
+- Removes the distribution and its own files from a server, and keeps the volumes unless you ask.
+
+## What Zeatend doesn't do
+
+- It doesn't set up other servers from yours: copy it to each server and run it there as root.
+- It doesn't back up the cluster or move it to another server. [Maintain the cluster](https://oss.zeabur.com/docs/zeatend/operations/maintain) shows where each distribution keeps its data.
+- It doesn't change objects in the cluster through the Kubernetes API. To remove a node from the cluster, run `kubectl delete node` yourself.
+- It needs the internet: the server downloads the distribution from GitHub.
+
+## Get started
+
+- [Install a cluster and Zeabur OSS](https://oss.zeabur.com/docs/zeatend/get-started/install): Turn one Linux server into a cluster, then install Zeabur OSS on it.
+
+## Operate
+
+- [Add nodes](https://oss.zeabur.com/docs/zeatend/operations/add-nodes): Join workers or more servers to the cluster.
+- [Maintain the cluster](https://oss.zeabur.com/docs/zeatend/operations/maintain): Upgrade Zeatend and Kubernetes, renew certificates, back up the data, and check the cluster.
+- [Uninstall](https://oss.zeabur.com/docs/zeatend/operations/uninstall): Remove the cluster from a server.
+
+## Reference
+
+- [Commands](https://oss.zeabur.com/docs/zeatend/reference/commands)
+- [Configuration file](https://oss.zeabur.com/docs/zeatend/reference/configuration)
+- [Supported servers and files](https://oss.zeabur.com/docs/zeatend/reference/hosts)

@@ -1,0 +1,65 @@
+# Trigger builds
+
+> Configure polling and push webhooks, rebuild manually, and choose how to handle running builds when a new commit arrives.
+
+You can trigger Zeabur Builder builds with polling, push webhooks, a [GitHub App](https://oss.zeabur.com/docs/builder/builds/private-repos), or manual rebuilds.
+
+## Polling
+
+The controller queries the Git server for the ref every minute by default. A Build with `spec.source.git.githubApp` polls every 10 minutes when the controller receives webhooks. Set the polling interval with `spec.triggers.pollInterval`.
+
+## Configure a push webhook
+
+A push webhook wakes up Builds that track the repository and branch.
+
+### Enable the receiver
+
+Enable `webhooks.enabled` in the Helm chart, then configure `webhooks.ingress` or `webhooks.httpRoute`.
+
+### Specify the Build's Secret
+
+Specify the Secret name and key in each Build's `spec.triggers.webhook.secretRef`:
+
+```yaml
+spec:
+  triggers:
+    webhook: {secretRef: {name: api-webhook, key: secret}}
+```
+
+### Configure the repository's webhook
+
+Set the repository's webhook URL to `https://<host>/hooks/<provider>` and use the same secret as the Secret. For `generic`, the secret is a Standard Webhooks key that starts with `whsec_`.
+
+Choose `<provider>` for your Git service:
+
+| Service | `<provider>` |
+| - | - |
+| GitHub | `github` |
+| GitLab | `gitlab` |
+| Gitea | `gitea` |
+| Forgejo | `forgejo` |
+| Bitbucket | `bitbucket` |
+| [Standard Webhooks](https://www.standardwebhooks.com/) | `generic` |
+
+Polling continues after you enable a push webhook.
+
+## Rebuild manually and suspend automatic builds
+
+Change the Build's `builder.zeabur.com/rebuild` annotation to a new value to rebuild the current commit.
+
+The BuildRun that answers it shows the value in `status.observedRebuild`, if the value has at most 1024 characters. A BuildRun reports `Ready` when it succeeds and `Stalled` when it fails or is cancelled, so you can wait for it:
+
+```sh
+kubectl wait --for=condition=Ready buildrun/<name>
+```
+
+Use `spec.suspend` to stop automatic builds. BuildRuns you create by hand still run.
+
+## Handle running builds
+
+`spec.concurrency` determines how to handle running builds when a new commit arrives:
+
+| Value | Behavior |
+| - | - |
+| `Replace` (default) | Cancels the running build. |
+| `Queue` | Lets the running build finish. |

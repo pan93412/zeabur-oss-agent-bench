@@ -1,0 +1,149 @@
+# Sync secrets from an external store
+
+> Install External Secrets Operator and connect OpenBao, Vault, 1Password, or AWS Secrets Manager to sync secrets to the cluster.
+
+If database passwords are stored in OpenBao, 1Password, or AWS Secrets Manager, External Secrets Operator copies them into cluster secrets that services read like any other secret. When a password changes in the store, the operator updates the secret at the configured interval.
+
+## Before you start
+
+- Install cert-manager in the cluster first. It issues certificates for the webhook.
+- Prepare an external secret store and read-only credentials. The examples below use the `shop` namespace.
+
+## Install
+
+Install **External Secrets Operator** from **Cluster** → **Components**: **Install** shows the `zeaburctl components export` command for it. See [View and install cluster components](https://oss.zeabur.com/docs/zeabur/cluster/components).
+
+Installing creates no SecretStore objects, so the operator connects to a secret store only after you add one. Zeabur Catalog installs chart `2.12.0` and pins the image `ghcr.io/external-secrets/external-secrets:v2.12.0` by digest.
+
+## Connect OpenBao or Vault
+
+The following configuration lets the `shop-secrets` ServiceAccount in the `shop` namespace sign in to OpenBao with Kubernetes authentication. It can only read secrets under `secret` whose paths start with `shop/`. First, run these commands in OpenBao:
+
+```sh
+bao auth enable kubernetes
+bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
+bao secrets enable -path=secret kv-v2
+bao policy write shop-read - <<'EOF2'
+path "secret/data/shop/*" { capabilities = ["read"] }
+EOF2
+bao write auth/kubernetes/role/shop bound_service_account_names=shop-secrets \
+  bound_service_account_namespaces=shop policies=shop-read ttl=1h
+```
+
+Then apply the ServiceAccount and SecretStore to the cluster:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shop-secrets
+  namespace: shop
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao
+  namespace: shop
+spec:
+  provider:
+    openBao:
+      server: http://openbao.openbao.svc:8200
+      path: secret
+      version: v2
+      auth:
+        kubernetes:
+          path: kubernetes
+          role: shop
+          serviceAccountRef:
+            name: shop-secrets
+```
+
+For HashiCorp Vault, change the provider to `vault`, use the `vault` CLI, and replace the `path` field under `auth.kubernetes` with `mountPath`. If the secret store is outside the cluster, use HTTPS and `caProvider`.
+
+## Connect 1Password
+
+Create a service account in 1Password with read-only access to the `shop` vault, and save its token in a secret. `onepasswordSDK` uses this token directly, so you don't need to run a Connect server:
+
+```sh
+kubectl -n shop create secret generic onepassword-token --from-literal=token='<service account token>'
+```
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: onepassword
+  namespace: shop
+spec:
+  provider:
+    onepasswordSDK:
+      vault: shop
+      auth:
+        serviceAccountSecretRef:
+          name: onepassword-token
+          key: token
+```
+
+Set the ExternalSecret's `remoteRef.key` to `<item>/<field>` (item/field), such as `db/password`. If you already have a 1Password Connect server, use the `onepassword` provider instead.
+
+## Connect AWS Secrets Manager
+
+Create an IAM user with `secretsmanager:GetSecretValue` and `secretsmanager:DescribeSecret` permissions for only the secrets this namespace needs. Then save its access keys in a secret:
+
+```sh
+kubectl -n shop create secret generic aws-sm --from-literal=access-key-id='<id>' --from-literal=secret-access-key='<secret>'
+```
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: aws
+  namespace: shop
+spec:
+  provider:
+    aws:
+      service: SecretsManager
+      region: ap-northeast-1
+      auth:
+        secretRef:
+          accessKeyIDSecretRef: {name: aws-sm, key: access-key-id}
+          secretAccessKeySecretRef: {name: aws-sm, key: secret-access-key}
+```
+
+## Create an ExternalSecret
+
+This example reads `password` from `shop/db` through the `openbao` SecretStore and syncs it to the `db` secret in the `shop` namespace:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: db
+  namespace: shop
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: openbao}
+  target: {name: db}
+  data:
+    - secretKey: password
+      remoteRef: {key: shop/db, property: password}
+```
+
+For another secret store, set `secretStoreRef.name` to its SecretStore and use that store's format for `remoteRef`. For example, use `{key: db/password}` for 1Password.
+
+Run `kubectl -n shop get externalsecret db` and check that `READY` is `True` and `STATUS` is `SecretSynced`. The `db` secret then appears, and services use it like any other secret. See [Set environment variables](https://oss.zeabur.com/docs/zeabur/configure/variables).
+
+You can also confirm the sync in Zeabur OSS. Open this ExternalSecret on the project's **Objects** page. Under **Conditions**, Ready should be True with the reason SecretSynced.
+
+![ExternalSecret db on the project's Objects page, with Ready set to True and the reason SecretSynced](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/external-secret-synced.avif)
+
+Changes in the secret store reach the cluster secret within `refreshInterval`. Services that read secrets through environment variables need a restart to pick up new values.
+
+## Permissions and risks
+
+- The controller can read and write secrets across the cluster and create tokens for any ServiceAccount. Restrict access to the `external-secrets` namespace to administrators.
+- The chart adds write permissions for SecretStore and ExternalSecret to Kubernetes' built-in `edit` and `admin` roles. Zeabur OSS's Developer and Viewer roles don't have these permissions, so an administrator must create these objects.
+- Use a separate SecretStore for each namespace, with credentials that can only read the secrets that namespace needs. ClusterSecretStore is available to all namespaces. Anyone who can create an ExternalSecret can read every secret its credentials can access. If you use a ClusterSecretStore, set `spec.conditions` to list only the namespaces allowed to use it.
+- Give the secret store credentials read-only access. PushSecret writes cluster secrets back to the secret store and overwrites existing values.
+- Synced values are ordinary Kubernetes secrets, so the same etcd encryption, RBAC, and audit logging apply to them. See [Security](https://oss.zeabur.com/docs/zeabur/reference/security).

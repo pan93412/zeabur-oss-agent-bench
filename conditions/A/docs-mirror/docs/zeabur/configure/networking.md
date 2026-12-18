@@ -1,0 +1,277 @@
+# Service connections and public ports
+
+> Use private addresses to connect to services in the same cluster, expose non-HTTP ports such as database ports to the internet, and use connection rules to control who can connect.
+
+The service's **Networking** tab covers three things: **Addresses** lists the addresses clients use to connect to it, in the cluster and, for some Service types, from outside it; **Open a port** lets clients outside the cluster connect directly without a domain; and **Connection rules** controls which services can connect to it and where it can connect. For public domains and HTTPS, see [Add a public domain and HTTPS](https://oss.zeabur.com/docs/zeabur/configure/domains).
+
+![The web service's Networking tab, showing public domains and its addresses](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/service-networking.avif)
+
+## Before you start
+
+- You need permission to modify services in the project. For services managed by Helm, Argo CD, or Flux, use that tool to expose ports or add rules instead.
+- Connection rules depend on the cluster's network plugin (CNI) to enforce them. K3s's built-in controller supports them. If the plugin doesn't, you can still create rules, but they block nothing.
+- Exposing a port on its own number requires a load balancer, such as K3s's built-in ServiceLB. Without one, clients connect through a node port instead.
+
+## Connect to other services with private addresses
+
+Each card in **Addresses** is one Kubernetes Service, with its type, such as `ClusterIP`. Under each port, **In this project** shows the short address, such as `web:8080`. Services in the same project connect directly to this address, for example, `http://web:8080`.
+
+To connect from another project, use the full address next to **From another project in this cluster**, such as `web.demo.svc.cluster.local:8080`. If **Isolate** is enabled for the project, first add the other project to **Let a project in** under **Network** in the project's **Settings**. See [Isolate from other projects](https://oss.zeabur.com/docs/zeabur/configure/projects#isolate-the-project-from-other-projects).
+
+These addresses only work inside the cluster. They aren't reachable from the internet.
+
+### Node ports and load balancers
+
+A `NodePort` or `LoadBalancer` Service also opens its ports outside the cluster, and its card is marked **Open to the internet**, or **Database open to the internet** for a database. These cards come first. This includes Services that you or another tool created with YAML.
+
+- **On the nodes** shows each node's address with the node port, such as `198.51.100.5:31379`. The address is the node's external IP, or its internal IP if it has none. If Zeabur OSS can't read the nodes, it names them as unreadable and shows only **Node port 31379**. With `externalTrafficPolicy: Local`, only the nodes that run a ready replica are listed, since the other nodes drop the connection.
+- **Load balancer** shows each address the load balancer gives the Service, with the Service's port.
+
+Node ports are from 30000 to 32767 by default, and the cluster picks one when the Service doesn't name it. To connect through a node, its firewall must allow the port.
+
+### When a service has no private address
+
+A background service that only makes outgoing connections doesn't need a private address. To let other services or a public domain connect to it, enter the port the app listens on and click **Add a private address**. The port is filled in from the traffic check or the port the container declares, when there is one. To go on to add a domain once the address exists, select **Also give it a public domain**.
+
+Zeabur OSS creates a ClusterIP Service named like the service, as `kubectl expose` does: it selects the service's replicas by its `matchLabels` and carries every port the containers declare. A service that also selects its replicas with `matchExpressions` can't get one this way, since a Service can't repeat them.
+
+To run it yourself, open **Use kubectl instead**. For a Deployment with one port, it's a `kubectl expose` command, for example:
+
+```sh
+kubectl -n demo expose deployment web --port=8080
+```
+
+`kubectl expose` doesn't take a StatefulSet or DaemonSet, so for those it's the Service as YAML for `kubectl apply`.
+
+## Expose a port to the internet
+
+Use public ports to let clients outside the cluster connect to non-HTTP services, such as databases, game servers, and MQTT.
+
+### Choose a port
+
+Under **Addresses** in the service's **Networking** tab, click **Open a port**, then choose the port in **Port**. Only ports of ClusterIP Services are available.
+
+To let clients connect on another number, type it in **External port**, such as 12345 for a service on 8080. Leave it empty to use the same number.
+
+### Review and apply
+
+Click **Review changes**, confirm the changes, and apply them.
+
+### Get the address
+
+The list shows a new `LoadBalancer` Service, such as `db-public-5432`, with **Opens db:5432 to the internet**. **Load balancer** shows the address and port, such as `203.0.113.7:5432`, with a copy button next to it. If it shows **Port 5432 waits for an address from the load balancer**, the load balancer is still processing the request, or another service is already using that port on the node. On a cluster with no load balancer, such as kubeadm without MetalLB, the address never comes. Clients then connect to an address under **On the nodes**, such as `198.51.100.5:31379`: the cluster chose the node port, and only a load balancer gives port 5432.
+
+> Public ports have no password or HTTPS protection in front of them. Anyone on the internet can connect, so the service must authenticate incoming connections itself. When you expose a database, the interface labels it **Database open to the internet**. If only services in the project need to connect to the database, use a private address instead.
+
+ServiceLB listens on the external port on every node, so an external port can only be exposed once across the cluster. Zeabur OSS rejects the change if another service in the same project already exposes that external port.
+
+To close a port, click **Close** on its Service, review the change, and apply it.
+
+## Restrict incoming and outgoing connections with connection rules
+
+The top of **Connection rules** states who can currently connect, such as **web only accepts connections from 1 service**. Below it, the **Incoming** and **Outgoing** columns list which connections are allowed, partially allowed, or blocked. If the project has no rules, all connections are allowed.
+
+Click **Add rule** and choose a type:
+
+| Rule | Effect |
+| - | - |
+| **Isolate this service** | Only replicas in the same project can connect to it. It can only connect to services in the same project and DNS, not the internet. |
+| **Allow traffic from public domains** | Lets Traefik forward requests from public domains to the service. |
+| **Allow from a service…** | Choose a service in the same project and let it connect. |
+
+Rules are additive. A common setup is to **Isolate this service** first, then add **Allow traffic from public domains** and the services that need to connect.
+
+> After isolation, the service's public domains stay unreachable until you add **Allow traffic from public domains**.
+
+To let an isolated service connect to an external API, add the address with **Limit where this service can connect** under **Connection rules** on the same page. See [Restrict incoming and outgoing IP addresses](https://oss.zeabur.com/docs/zeabur/configure/ip-limits).
+
+To delete a rule, click its name to open the **Objects** page, then click **Delete** in the YAML view.
+
+## Do the same with kubectl
+
+Private addresses use standard ClusterIP Services, public ports use `LoadBalancer` Services, and connection rules use standard NetworkPolicies. The examples below use the project `demo`.
+
+### Private addresses
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: web
+spec:
+  selector:
+    app.kubernetes.io/name: web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+```
+
+The `selector` must match the Deployment's replica labels.
+
+### Public ports
+
+When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `app.kubernetes.io/name` label holds the service name, so this Service is deleted along with the service. To expose port 5432 on `db`:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: db-public-5432
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: db
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: true
+  selector:
+    app.kubernetes.io/name: db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+      protocol: TCP
+```
+
+To close the port, delete this Service:
+
+```sh
+kubectl -n demo delete service db-public-5432
+```
+
+With an external port, `port` is the external port and `targetPort` stays the one of the source port. The name still uses the source port. To expose port 8080 of `web` on 12345:
+
+```yaml
+metadata:
+  name: web-public-8080
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 12345
+      targetPort: 8080
+      protocol: TCP
+```
+
+### Connection rules
+
+All rules Zeabur OSS creates have the label `app.kubernetes.io/managed-by: zeabur` and a name in the form `zeabur-<rule>-<service>`, truncated to 63 characters if needed. The examples below use the service `api`.
+
+**Isolate this service**:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zeabur-isolate-api
+  namespace: demo
+  labels:
+    app.kubernetes.io/managed-by: zeabur
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+**Allow connections from a service**, letting `web` connect to `api` in this example:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zeabur-allow-web-api
+  namespace: demo
+  labels:
+    app.kubernetes.io/managed-by: zeabur
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: web
+```
+
+**Allow traffic from public domains**. The rule allows Traefik from two locations: K3s's built-in Traefik in `kube-system` and Traefik in a namespace labeled `zeabur.com/platform: "true"`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zeabur-allow-ingress-api
+  namespace: demo
+  labels:
+    app.kubernetes.io/managed-by: zeabur
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              zeabur.com/platform: "true"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+```
+
+Delete a rule:
+
+```sh
+kubectl -n demo delete networkpolicy zeabur-isolate-api
+```
+
+## Verify the result
+
+**Addresses** lists each Service, its type and the addresses of each port, and labels databases **Database open to the internet**. **Connection rules** lists the names of rules applied to this service and which connections **Incoming** and **Outgoing** allow.
+
+```sh
+kubectl -n demo get service
+kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
+kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
+```
+
+In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. If `api` is isolated and doesn't allow `probe`, the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
+
+## Troubleshooting
+
+| What you see | What to do next |
+| - | - |
+| **web has no private address** | Click **Add a private address**, or run the command under **Use kubectl instead**. |
+| **Port 5432 waits for an address from the load balancer** doesn't go away | Another service is already using that port on the node, or the cluster has no load balancer. Connect through an address under **On the nodes** meanwhile. Choose another port, or ask an administrator to check ServiceLB or install a load balancer such as MetalLB. |
+| Exposing a port returns a message that another service already exposes the same port | That port number is already exposed in the same project. Close the existing one first. |
+| Public domains time out after isolation | Add **Allow traffic from public domains**. |
+| A service can't connect to an external API after isolation | Isolation only allows connections within the same project and to DNS. Add the external API's address with **Limit where this service can connect** under **Connection rules**. |
+| Connections still work after adding a rule | The cluster's network plugin doesn't support NetworkPolicy. |

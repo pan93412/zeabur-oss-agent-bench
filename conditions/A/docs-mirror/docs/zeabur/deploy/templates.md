@@ -1,0 +1,168 @@
+# Deploy from an application template
+
+> Choose an application template from Zeabur Catalog, enter a domain and the required values, and deploy it to a project.
+
+When you finish this page, the project has a new application, such as Miniflux, with its services, databases, and public domain. Open the domain to start using it. Templates come from the [Zeabur Catalog](https://github.com/zeabur-oss/catalog) bundled with this version of Zeabur OSS. Zeabur OSS doesn't download templates from an external source during deployment.
+
+## Before you start
+
+- You need an existing project and permission to create services. Zeabur OSS creates the template's contents with your own permissions. Review changes lists any items you don't have permission to create.
+- Install the components the template requires. For example, templates that use PostgreSQL need CloudNativePG. The template list shows **Install first…** below each template that requires components.
+- If the template needs a public domain, prepare a domain that points to the cluster's entry point. For templates that require HTTPS, a cluster administrator must set a certificate issuer first. See [Add public domains and HTTPS](https://oss.zeabur.com/docs/zeabur/configure/domains).
+
+## Deploy a template
+
+### Choose an application
+
+Open **Add** → **App template**. Each template describes what it's for and how much CPU and memory it needs. Enter a name at the top to filter the list.
+
+![Application template list filtered by n8n, showing three templates with descriptions and CPU and memory requirements](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/template-list.avif)
+
+### Install missing components
+
+If a required component isn't installed, every missing component is named above the form with a **How to install** button. Click it to see the install commands for all of them at once. Follow the steps in [View and install cluster components](https://oss.zeabur.com/docs/zeabur/cluster/components), then return to deploy the template. **Review changes** doesn't continue while components are missing.
+
+### Enter a domain and field values
+
+- **Public domain**: Defaults to a combination of the template name and project name. You can change it to your own domain.
+- **Before you deploy**: Known risks and how to address them, listed by the template author. This section is collapsed by default; expand it to read the content, which is currently available only in English. Read it before deploying, for example to check who can create an admin account before the first startup.
+- **Setup guide**: The template's guide, in the interface language, or in English when the template has no translation. It is collapsed by default. It says how to sign in, configure the app and fix problems after you deploy.
+- Other fields: Names and descriptions match the interface language. Fields marked **Optional** can be left blank.
+
+Generated passwords and keys are created at apply time and stored in the secret specified by the template, such as `miniflux-secrets` for Miniflux. After deployment, you can reveal them in **Variables** for a service that uses them.
+
+Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Your key is kept as a secret in this project. The field lists the project's secrets that hold the key the template reads, or choose **New secret**, keep or change the offered name and paste the key. An optional field can be left as **Not set**. When you upgrade, the field keeps the secret you chose, and the review never shows the key.
+
+Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.
+
+If the template has a name field, select **Create deployment** and enter a unique name to install it again in the same project.
+
+For a new deployment, enter the required values and choose **Review changes** to use the defaults. To adjust a service, choose **Settings** next to it. For WordPress, you can choose a storage class and volume size separately for WordPress and MariaDB. Choose **Done** to keep the changes in the form.
+
+Choose **Edit as YAML** in the service settings or expand **All objects** to edit another object. Keep the object's identity and template metadata. If another input changes the same field, compare your previous YAML with the new preview and resolve the conflict before reviewing.
+
+Switch from **Full YAML** to **JSON Patch** to inspect or edit the generated operations. Keep the name test before an edit to a named list item. Use **Pin current value** to keep a setting even when it matches the preview, or **Restore template default** to follow the template again.
+
+Expand **Export Kustomize project** to download the rendered base and its patches. Extract the ZIP and run `kubectl kustomize overlay` to inspect the result. The archive can contain sensitive inputs. Export is unavailable for manifests of kind Secret. Secrets generated separately during deployment are absent from the archive.
+
+![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/template-form.avif)
+
+Leave **Save deployment history** on to store each version's settings and YAML edits in a Secret in this project. A ConfigMap tracks successful versions. Upgrades reapply your edits to the latest template. If a patch no longer matches, Zeabur stops before applying changes.
+
+To restore settings, open the installed template and choose an earlier version under **Deployment action**. Review the changes before applying them. This creates a new version and leaves volume data and generated passwords in place. You can only restore versions with the same set of objects and generated keys.
+
+### Review and apply
+
+Click **Review changes**, check the items to be created, then apply. **What starts** lists the template's services, databases, and domains. If the template is already deployed in this project, the form upgrades it instead. See [Upgrade a template](https://oss.zeabur.com/docs/zeabur/deploy/templates#upgrade-a-template). Every item is created in this project.
+
+![Deploy Miniflux shows where passwords are stored and lists the app, PostgreSQL and the public domain](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/template-review.avif)
+
+## Verify the deployment
+
+After you apply the changes, the template's services and databases appear in the project. Open each service's **Overview**, wait for its replicas to be ready, then open the template's public domain and confirm that the application's page loads.
+
+## Upgrade a template
+
+A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Add** → **App template** in the project. The list marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**.
+
+The review lists **Fields that differ from the template**. These are usually fields that someone changed after the deploy, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
+
+- A template that an earlier version of Zeabur OSS deployed lists every field that differs from the new revision on its first upgrade.
+- An object that the new revision no longer has stays in the project. Delete it if you don't need it.
+
+## Troubleshooting
+
+- Name already exists: Templates use fixed names. If the project has an object with one of these names that the template didn't create, such as a secret, Review changes lists the conflicts. Delete or rename it, or deploy to another project.
+- Field format doesn't match: The required format appears below the field. Update the value to match, then review changes again.
+- Review changes says the cluster doesn't support an object type: A required component isn't installed or is still starting. Check its status on the **Components** page.
+
+## Deploy with an agent
+
+A coding agent such as Claude Code or Codex can deploy a template for you with `zeaburctl templates export`. Paste this prompt, with the template ID and the project:
+
+```text
+Deploy the Zeabur Catalog template <template> into the project <project> on my cluster. Follow https://oss.zeabur.com/docs/zeabur/deploy/templates.md.
+Ask me which kubeconfig context to use, and pass it with --context to kubectl, `zeaburctl templates export` and `zeaburctl doctor`. Use a zeaburctl of the same version as my Zeabur OSS.
+Deploy only what `zeaburctl templates export <template> --project <project>` prints. Don't choose versions or values, and don't write your own manifests, Compose files or Helm commands.
+Ask me for the value of every field the template needs, and give each one as --set <name>=<value>: domain, clusterIssuer and each field zeaburctl names as required. Save that output to one file and use only that file for the template.
+If zeaburctl says the cluster lacks a component, ask me which --format fits my cluster: helmchart, flux or argocd. Save what `zeaburctl components export <component> --format <format>` prints to its own file and install it first.
+Before each write to the cluster, show me the output of `kubectl diff --server-side --field-manager zeabur-catalog -f <file>` and wait for my go-ahead. Then run `kubectl apply --server-side --field-manager zeabur-catalog -f <file>` on the same file.
+When you finish, run `zeaburctl doctor --output json` and report what it says.
+```
+
+The agent needs zeaburctl and kubectl with a kubeconfig for the cluster. It writes with your permissions, and nothing reaches the cluster until you approve the diff.
+
+## Do the same with kubectl
+
+### Export the YAML and apply it
+
+`zeaburctl templates export` prints the objects that deploying a template into a project writes, the same ones the web interface writes, with the same labels. It reads the templates from Zeabur Catalog's API and fills them in as Zeabur OSS does, so use a zeaburctl of the same version as Zeabur OSS:
+
+```sh
+umask 077
+zeaburctl templates export miniflux --project shop \
+  --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
+kubectl diff --server-side --field-manager zeabur-catalog -f miniflux.yaml
+kubectl apply --server-side --field-manager zeabur-catalog -f miniflux.yaml
+```
+
+- `--field-manager zeabur-catalog` writes the fields as Zeabur OSS writes a template. A later upgrade in Zeabur OSS then keeps the fields you change by hand and updates the rest.
+- The output starts with the secrets that hold the template's passwords and keys. Each run generates new values, so export once and apply that file. Applying a later export again replaces the passwords of a running application. Don't put the file in version control.
+- Give each field the template asks for with `--set <name>=<value>`, such as `--set adminEmail=me@example.com`. Field names are under `inputs` in the template's `template.yaml`. A template that routes a domain takes it as `domain`, and the issuer the cluster administrator set for Zeabur OSS (`domains.clusterIssuer`) as `clusterIssuer`. If a required field is missing, the command prints nothing and names the field.
+- If the cluster lacks a component the template needs, the command says so and names the `zeaburctl components export` command that installs it. See [zeaburctl](https://oss.zeabur.com/docs/zeabur/reference/zeaburctl#templates-export).
+
+Delete the entire template:
+
+```sh
+kubectl -n shop delete all,ingress,pvc,secret,configmap,networkpolicy -l app.kubernetes.io/instance=miniflux
+```
+
+Operator objects, such as databases, have the same labels. Find them with `kubectl -n shop get <kind> -l app.kubernetes.io/instance=miniflux`, then delete them. Deleting volumes and databases also deletes their data.
+
+### Check the deployed objects
+
+Every template object, including the secrets that hold generated passwords, has three labels: `app.kubernetes.io/instance` contains the chosen name or defaults to the template ID, `templates.zeabur.com/template` contains the template ID, and `app.kubernetes.io/version` contains the application version. Each also has the annotations `templates.zeabur.com/revision`, the template revision, and `templates.zeabur.com/inputs`, the values it was given. An upgrade starts from them. List the objects from this deployment:
+
+```sh
+kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux
+```
+
+For templates that use a database, also confirm that the operator's objects are ready. For example, check that `kubectl -n shop get clusters.postgresql.cnpg.io -l app.kubernetes.io/instance=miniflux` shows `Cluster in healthy state` in `STATUS`. An operator is the cluster component that manages a database.
+
+### Limit outbound connections from an application
+
+Templates don't block traffic across the entire project. The project's NetworkPolicy `zeabur-project` determines who can connect to replicas in the project. See [Security](https://oss.zeabur.com/docs/zeabur/reference/security). Outbound connections aren't blocked, so applications can connect to model services, webhooks, mail servers, and S3 for backups.
+
+To restrict an application's outbound connections, add a NetworkPolicy. This example lets Umami query DNS and connect only to its database:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: umami-egress
+spec:
+  podSelector:
+    matchLabels:
+      templates.zeabur.com/template: umami
+      app.kubernetes.io/name: umami
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+  - to:
+    - podSelector:
+        matchLabels:
+          cnpg.io/cluster: umami-db
+    ports:
+    - {protocol: TCP, port: 5432}
+```
+
+Apply it with `kubectl apply -n <project-namespace> -f umami-egress.yaml`. Make sure `podSelector` selects only the application's replicas, not the database's. The database needs to connect to the Kubernetes API and S3 for backups. Blocking those connections stops the database from working and causes backups to fail.

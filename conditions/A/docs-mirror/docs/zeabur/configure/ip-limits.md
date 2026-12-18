@@ -1,0 +1,103 @@
+# Restrict inbound and outbound IPs
+
+> Allow only specified IPs to access a service's domains, and restrict which IPs its replicas can connect to.
+
+Both settings are on the service's **Networking** tab. **Password and allowed IPs** under **Public domains** can let in only some IPs or CIDR ranges on an Ingress's domains, and **Limit where this service can connect** under **Connection rules** restricts which IPs the service's replicas can connect to. The settings are independent. Zeabur OSS writes them to the cluster only after you review and apply the changes.
+
+## Before you start
+
+- Letting in only some IPs: The domain must use an Ingress served by Traefik. Gateway domains (HTTPRoute) have no equivalent setting, and their routes are not listed under **Password and allowed IPs**.
+- Limiting where replicas can connect: The cluster's network plugin must support NetworkPolicy; K3s's built-in controller does. If the plugin doesn't, Kubernetes still creates the objects, but they block nothing.
+- You need permission to modify the project's domains and NetworkPolicy objects. If Helm, Argo CD, or Flux manages the service, make changes in the original values or Git repository.
+- These settings are separate from **Isolate** in the project settings. Isolation controls whether other projects can connect to the project. IP restrictions apply to a single service and don't change the project's `zeabur-project` rules.
+
+## Restrict who can open a service's domains
+
+### Enter the allowed IPs
+
+Under **Password and allowed IPs**, click the button in the Ingress's row, turn on **Only let in these IP addresses**, and enter one IP or CIDR range per line, such as `203.0.113.0/24`. Both IPv4 and IPv6 are supported.
+
+![The password and allowed IPs panel of an Ingress, with Only let in these IP addresses turned on and two IP ranges entered](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/ip-limit-form.avif)
+
+### Review and apply
+
+Click **Add to changes**, then review and apply from the bottom of the page. The panel lists the Ingress's domains. The list applies to all of them, and to the Ingress's rules without a hostname.
+
+Other IPs receive a 403 when they access a domain. The restriction runs first in the Ingress middleware chain, before redirects and password protection.
+
+To remove the restriction, return to the same panel and turn off the switch. Each change replaces the entire previous list. An Ingress with a list shows **Some IPs only** in its row. If Zeabur OSS can't read the list, the panel shows the error in place of the switch, and the list stays as it is.
+
+### The IP Traefik sees
+
+By default, Traefik checks the connection's source address. If the cluster's entry point changes that address, Traefik never sees the visitor's IP. The restriction may then block everyone or allow everyone.
+
+- For Traefik installed from Zeabur Catalog, the Service's `externalTrafficPolicy` is `Local`. Requests sent to a node running Traefik retain the visitor's address. This setting comes from the Traefik template in Zeabur Catalog. Whether the address is preserved when ServiceLB forwards requests from other nodes hasn't been verified.
+- If a CDN, reverse proxy, or cloud load balancer sits in front of Traefik, Traefik sees its address. In that case, configure `ipStrategy` on the Middleware to read `X-Forwarded-For`, and configure Traefik's entry point to trust that proxy's addresses (`forwardedHeaders.trustedIPs`). Zeabur OSS doesn't change these settings for you.
+- When you update the list later, Zeabur OSS changes only `sourceRange`. It preserves any `ipStrategy` you've added to the Middleware.
+
+After applying the changes, connect once from an allowed IP and once from an IP that isn't allowed to verify the results.
+
+```yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: api-ip-allow
+spec:
+  ipAllowList:
+    sourceRange: [203.0.113.0/24]
+    ipStrategy:
+      depth: 1
+```
+
+For configuration options, see the Traefik [ipAllowList](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ipallowlist/) documentation.
+
+## Restrict where a service's replicas can connect
+
+### Enter the allowed destination IPs
+
+Under **Connection rules**, open **Add rule** and choose **Limit where this service can connect**, then turn on **Only allow connections to these addresses**, and enter one IP or CIDR range per line. Individual IPs are written as `/32` ranges (`/128` for IPv6).
+
+You can leave the list empty. With an empty list, the service can connect only to services in the same project and DNS.
+
+### Review and apply
+
+Click **Review changes**. The review marks the risk as high: after you apply the changes, connections outside the list fail, including package updates and external API calls. Check the review, then apply.
+
+![Reviewing restrictions on where web can connect, with a warning that web can connect only to listed IPs, services in the same project, and DNS](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/ip-limit-out-review.avif)
+
+After you apply the changes, the service's replicas can connect only to these destinations:
+
+- All replicas in the same project.
+- The cluster's DNS (`kube-dns` in `kube-system`, on port 53 over UDP and TCP).
+- IPs in the list.
+
+Services in other projects and other addresses outside the cluster are unreachable. Connections to databases in the same project aren't affected.
+
+The rules select replicas using the labels in the replica template, so they apply to every replica of the service, including new ones.
+
+## Configure and remove restrictions with kubectl
+
+Both restrictions use standard Kubernetes objects, with no finalizers or fields that depend on Zeabur OSS. They remain in effect after you remove Zeabur OSS.
+
+**Letting in only some IPs**: Each Ingress has a Middleware named `<Ingress name>-ip-allow`, with `ownerReferences` pointing to the Ingress. The Ingress lists it in the `traefik.ingress.kubernetes.io/router.middlewares` annotation. To remove the restriction, first remove `<project>-<Ingress name>-ip-allow@kubernetescrd` from the annotation, then delete the Middleware. If you delete the Middleware first, Traefik can't find it, and the domains return 404.
+
+```sh
+kubectl -n shop annotate ingress api traefik.ingress.kubernetes.io/router.middlewares-
+kubectl -n shop delete middleware api-ip-allow
+```
+
+The annotation command above removes the entire list. If the Ingress has other middleware, such as redirects or password protection, use `kubectl edit` instead and remove only this entry.
+
+**Limiting where replicas can connect**: The NetworkPolicy is named `<service-name>-egress-limit`, and its `policyTypes` contains only `Egress`. Delete it to remove the restriction:
+
+```sh
+kubectl -n shop delete networkpolicy api-egress-limit
+```
+
+To change the rules, edit this NetworkPolicy directly or create a separate NetworkPolicy. The allowed destinations from multiple policies add together; they don't override each other.
+
+## How restrictions interact with other Zeabur OSS features
+
+- Maintenance mode uses a separate Ingress without this restriction. All IPs can access the maintenance page.
+- Before moving a domain to a separate Ingress, which happens when changing certificates, turn off the IP restriction on the current Ingress.
+- When you delete a service, the review lists the NetworkPolicy for deletion along with the service. Deleting an Ingress also deletes the Middleware it owns.

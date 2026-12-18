@@ -1,0 +1,125 @@
+# Install Zeabur Builder
+
+> Install Zeabur Builder with a Helm chart, configure the registry the builders push to, and check that the controller is ready.
+
+> If you use Zeabur OSS, you don't need this page: install Zeabur Builder from **Cluster** → **Components** instead. See [View and install cluster components](https://oss.zeabur.com/docs/zeabur/cluster/components).
+
+Use the Helm chart to install the controller, CRDs, `dockerfile` and `railpack` ClusterBuilders, buildkitd configuration and egress policies, and a ValidatingAdmissionPolicy that restricts the controller's permissions.
+
+## Before you begin
+
+- Prepare a cluster running Kubernetes 1.33 or later so buildkitd can use user namespaces.
+- Use a CNI that enforces NetworkPolicy.
+- Prepare a container registry.
+- Reserve disk space on the nodes for each Namespace's build cache. The default is 20 GiB.
+- buildkitd runs in a user namespace with the `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE` capabilities and no seccomp or AppArmor profile. Its Namespace must allow the `privileged` Pod Security level.
+
+Check the cluster version:
+
+```sh
+kubectl version
+```
+
+The `Server Version` line must show `v1.33.0` or later.
+
+### Configure the registry
+
+[deploy/chart/values.yaml](https://github.com/zeabur-oss/builder/blob/v0.3.8/deploy/chart/values.yaml) lists all configuration values. Set the following values for your registry:
+
+| Value | Purpose |
+| - | - |
+| `registry.host` | The destination for image pushes. Paths use the format `<host>/<namespace>/<build>`. |
+| `registry.tokenSecretRef` | Required. Specifies the Secret containing the key used to sign tokens the registry trusts. See [Registry tokens](https://oss.zeabur.com/docs/builder/operations/registry-tokens). |
+| `registry.caSecretRef` | The Secret (`namespace`, `name`, `key`) that holds the registry's CA, if the registry uses a private certificate. The controller publishes the CA alone in the Secret `registry-ca` of its Namespace, which every signed-in user can read. A new CA in the Secret takes effect without a reinstall. |
+| `registry.inCluster` | Specifies the Namespace, Pod labels, and port of a registry running inside the cluster so the egress policy permits buildkitd to access it. |
+
+The chart can't install or render if `registry.tokenSecretRef.namespace` or `registry.tokenSecretRef.name` is missing.
+
+The controller also needs to connect to the registry to delete repositories. The NetworkPolicy in the registry's Namespace must permit this connection. See [Controller permissions](https://oss.zeabur.com/docs/builder/operations/controller-permissions) for the scope of the controller's permissions.
+
+Write the values to a file, for example:
+
+```sh
+cat > builder-values.yaml <<'EOF'
+registry:
+  host: registry.example.com
+  tokenSecretRef:
+    namespace: registry
+    name: registry-token-signer
+EOF
+```
+
+Check that the token key Secret exists, with your `registry.tokenSecretRef` values in place of `registry` and `registry-token-signer`:
+
+```sh
+kubectl -n registry get secret registry-token-signer
+```
+
+The command prints one row with the Secret's name. `Error from server (NotFound)` means there is no such Secret: check the names, or create the Secret first.
+
+### Install the chart
+
+Replace `<version>` with the latest version on [GitHub Releases](https://github.com/zeabur-oss/builder/releases), without the leading `v`, such as `0.2.2`:
+
+```sh
+helm install builder oci://ghcr.io/zeabur-oss/charts/zeabur-builder --version <version> \
+  -n builder-system --create-namespace -f builder-values.yaml
+```
+
+Helm prints `STATUS: deployed`.
+
+The release chart pins its three images by digest. See [Releases and verification](https://oss.zeabur.com/docs/builder/operations/releases) for verification instructions.
+
+### Check the installation
+
+Wait for the controller to start:
+
+```sh
+kubectl -n builder-system rollout status deployment/zeabur-builder --timeout=5m
+```
+
+Expected output:
+
+```text
+deployment "zeabur-builder" successfully rolled out
+```
+
+Then check that the controller has picked up both builders:
+
+```sh
+kubectl wait --for=condition=Ready clusterbuilder/dockerfile clusterbuilder/railpack --timeout=2m
+```
+
+Expected output:
+
+```text
+clusterbuilder.builder.zeabur.com/dockerfile condition met
+clusterbuilder.builder.zeabur.com/railpack condition met
+```
+
+If either command times out, read the controller's log with `kubectl -n builder-system logs deployment/zeabur-builder`.
+
+Next, [create your first Build](https://oss.zeabur.com/docs/builder/get-started/first-build).
+
+## Install with zot from Zeabur Catalog
+
+The `builds/zeabur-builder` component of [Zeabur Catalog](https://github.com/zeabur-oss/catalog) installs Zeabur Builder and zot together, with the registry settings above filled in. zot only accepts image pushes with tokens signed by `zot-token-signer`. When you remove the component in **Cluster** → **Components**, zot goes with it. `zeaburctl components export builds/zeabur-builder --format helm` prints the install commands in order; Builder's settings among them are:
+
+```sh
+helm install builder oci://ghcr.io/zeabur-oss/charts/zeabur-builder --version <version> \
+  -n builder-system --create-namespace --set registry.host=zot.zot.svc:5000 \
+  --set registry.caSecretRef.namespace=zot --set registry.caSecretRef.name=zot-tls \
+  --set registry.inCluster.namespace=zot \
+  --set registry.inCluster.podLabels.app\\.kubernetes\\.io/name=zot \
+  --set registry.tokenSecretRef.namespace=zot --set registry.tokenSecretRef.name=zot-token-signer
+```
+
+Check the installation the same way as above.
+
+## Upgrade CRDs
+
+Helm doesn't upgrade CRDs. Before running `helm upgrade`, apply `crds/crds.yaml` from the new chart version.
+
+## Install in a test cluster
+
+In a test cluster, `scripts/deploy-example.sh` installs the chart from the current source tree and deploys a test registry and an example Build. See [CONTRIBUTING.md](https://github.com/zeabur-oss/builder/blob/v0.3.8/CONTRIBUTING.md#tests-against-a-cluster) for usage instructions.

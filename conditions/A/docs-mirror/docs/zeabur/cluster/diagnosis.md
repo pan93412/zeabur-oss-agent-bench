@@ -1,0 +1,161 @@
+# Understand status, warnings, and diagnoses
+
+> When a service is down or the cluster has a problem, where to look for the cause, which Kubernetes data each screen reads, and how to query the same content with kubectl.
+
+When a service has a problem, start with **What needs you** on **Home**, then open the service's **Overview** and read **What's wrong**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
+
+The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **Some checks need rights you don't have.**
+
+## Home: which services are down
+
+**What needs you** on **Home** lists the services that currently have a problem. Problems with the same cause are grouped together, for example 25 services all stuck because the same image can't be pulled.
+
+![Home groups problems by cause, with links to events or logs](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/home-problems.avif)
+
+If the cause is on the cluster side, the screen labels it **Cluster** and shows **Caused by** and **Affects**: how many services, domains, and projects are affected. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
+
+| Cause | How Zeabur OSS decides | What it affects |
+| - | - | - |
+| The Ingress controller (Traefik or ingress-nginx) has no ready replica | A workload with a label such as `app.kubernetes.io/name: traefik` requests replicas, but none are ready | Every domain on this IngressClass |
+| cert-manager has no ready replica | The cert-manager controller or webhook has no ready replica | Ingresses that request a certificate from it don't get a certificate issued or renewed |
+| Cluster DNS has no ready replica | A workload with `k8s-app: kube-dns` | Services that call other services by name |
+| metrics-server has no ready replica | A workload with `app.kubernetes.io/name: metrics-server` | Usage numbers and autoscaling stop |
+| A node isn't ready or has stopped reporting | The node's `Ready` status is `False` or `Unknown` | Services with a replica on this node |
+
+Query the same data with kubectl:
+
+```sh
+kubectl get nodes
+kubectl get deploy,daemonset -A -l app.kubernetes.io/name=traefik
+kubectl get deploy -A -l k8s-app=kube-dns
+```
+
+Zeabur OSS works out which services are affected by matching Ingresses, nodes, and services. kubectl has no command that returns it directly.
+
+## What's wrong on a service
+
+When a service has a problem, **What's wrong** appears at the top of **Overview**: one sentence for the cause, one sentence for **What to do**, and buttons such as **Open logs**, **Change memory**, and **Health checks** that take you straight to the change. Expand **Evidence** to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
+
+![The worker service keeps crashing. Its overview offers logs, a terminal and Copy diagnosis](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/service-problem.avif)
+
+Zeabur OSS reads the container status kubelet reports, the replica's scheduling status, and the workload's conditions and events. It recognizes these cases:
+
+- The container keeps crashing and restarting, or it is terminated after running out of memory (exit code 137).
+- A health check keeps failing, or one run of a scheduled job ends with an error.
+- The image can't be pulled.
+- A secret or config file is missing, or a key inside it is missing, so the container can't be created.
+- No node has enough resources, so the replica can't be scheduled.
+- ResourceQuota or Pod Security refuses to create the replica.
+- A caller reaches this service by name, but no Service selects its replicas; the Service's `targetPort` isn't the container's port; the Service has no ready replica.
+
+Only recent failures count. Once a container has run normally for 10 minutes or longer, earlier restarts drop off the list. kubelet uses the same rule when it resets backoff.
+
+When Zeabur OSS finds no known cause, the screen states where the first not-ready replica is stuck, the latest event, and how many replicas are still in service.
+
+Query the same data with kubectl:
+
+```sh
+kubectl -n shop get pods -l app.kubernetes.io/name=web
+kubectl -n shop describe pod <replica-name>
+kubectl -n shop logs <replica-name> --previous
+kubectl -n shop get events --field-selector involvedObject.name=<replica-name>
+```
+
+In `describe`, `Last State` has the reason and exit code from the previous termination, and `Events` has the scheduling and image-pull messages.
+
+## Missing settings
+
+**Missing setup**, on the project page and on **Cluster** → **Overview**, lists settings that haven't failed yet but are likely to. Each item is marked **Warning** (it can cause downtime or data loss) or **Advice**, with a link to the docs it is based on, and a **Fix**, **Install**, or **Set up backups** button. For example:
+
+- A container has no reserved CPU and memory, or no memory maximum.
+- The service has no traffic check. "Running" only means the container has started.
+- Data is written inside the container, with no disk mounted, so a redeploy deletes it.
+- A disk has no backup.
+- The project has no connection rules, so every service can connect to every other service.
+- A route points to a Service that doesn't exist, or the cluster still uses an Ingress controller that is no longer maintained.
+
+These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which containers have no memory maximum:
+
+```sh
+kubectl -n shop get deploy -o custom-columns=NAME:.metadata.name,MEMORY:.spec.template.spec.containers[*].resources.limits.memory
+```
+
+## Needs attention on the cluster
+
+**Needs attention** on **Cluster** → **Overview** gives admins one place to see what affects the whole cluster rather than one project. For example, the Kubernetes version is nearing the end of support, a server is running out of memory or disk, a node isn't ready, or an installed component has a new version. When nothing is wrong, it shows **Nothing needs attention.**
+
+Query the same data with kubectl:
+
+```sh
+kubectl version
+kubectl get nodes -o wide
+kubectl describe node <node-name>
+```
+
+`describe node`'s `Conditions` includes `MemoryPressure`, `DiskPressure`, and `Ready`. Zeabur OSS works out version support windows and new component versions by comparing against Zeabur Catalog. kubectl has no matching command.
+
+## Warnings in the last hour
+
+**Warnings in the last hour** on **Cluster** → **Overview** lists the cluster's own `Warning` events: events with no Namespace, events about nodes, and events in Namespaces that start with `kube-`, such as `kube-system`. Project events aren't here. They're on the **Warnings** and **Events** tabs of the service **Overview**. When there are too many events, Zeabur OSS reads only the latest 5,000, and the screen says **Only the newest 5,000 events were read.**
+
+```sh
+kubectl get events -A --field-selector type=Warning,involvedObject.kind=Node
+kubectl -n kube-system get events --field-selector type=Warning --sort-by=.lastTimestamp
+```
+
+Kubernetes keeps events for one hour by default. kubectl can't retrieve earlier events either.
+
+## Runtime alerts (Falco)
+
+Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. **Runtime alerts** on the service **Overview** lists alerts for this service's replicas. The project page shows them too. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Node alerts** on **Cluster** → **Overview**. When there are no alerts, that section doesn't appear.
+
+Alerts are stored in the `PolicyReport` falcosidekick writes: alerts that have a Namespace go in that Namespace's `falco-policy-report`, and the rest go in the `ClusterPolicyReport` `falco-cluster-policy-report`. Falco installed from Zeabur Catalog keeps only the latest 100 alerts in each report, so the list shows only recent alerts.
+
+```sh
+kubectl -n shop get policyreport falco-policy-report -o yaml
+kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
+```
+
+Each alert is in `results`. `policy` is the Falco rule name, `severity` is the severity, and `properties` has the replica name and Falco's original message. Kubernetes RBAC decides who can read `policyreports`.
+
+To send alerts to Slack or email, see [Send cluster alerts to a notification channel](https://oss.zeabur.com/docs/zeabur/cluster/notifications).
+
+## Connection checks
+
+The **Networking** card on the service **Overview** has one row for each domain and private address, marked **Reachable**, **Not reachable**, or **Not verified from inside the cluster**. A row that isn't reachable or can't be verified has **Show connection checks**, which lists each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
+
+| Hop | What Zeabur OSS checks | Check with kubectl or another command |
+| - | - | - |
+| **DNS** | The domain resolves from where Zeabur OSS runs | `dig +short shop.example.com` |
+| **Entry address** | One of the resolved addresses is the Ingress `status.loadBalancer` address | `kubectl -n shop get ingress -o wide` |
+| **Ingress controller** | The controller for this IngressClass has a ready replica | `kubectl get ingressclass`, then check the controller's Deployment |
+| **Certificate** | For a host under `spec.tls`, the cert-manager `Certificate` is `Ready` | `kubectl -n shop get certificate` |
+| **Route** | The controller has written an address on the Ingress; the HTTPRoute has `Accepted` | `kubectl -n shop describe httproute <name>` |
+| **Private address** | The Service the route points to exists, has that port, and selects this service's replicas | `kubectl -n shop get endpointslices -l kubernetes.io/service-name=web` |
+| **Port** | The Service's `targetPort` is the container's port | `kubectl -n shop get svc web -o yaml` |
+| **Ready replicas** | At least one replica is ready | `kubectl -n shop get pods -l app.kubernetes.io/name=web` |
+
+A private address `<service>.<project>.svc.cluster.local` checks only the last three hops. This check doesn't cover whether the program listens on `0.0.0.0` instead of `127.0.0.1`, which is visible only from inside the container. When DNS finds nothing, or finds a different address, the row says **Not verified from inside the cluster**. A CDN or proxy in front of the domain produces that result, and so does DNS inside the cluster that answers differently from DNS outside.
+
+Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result moves under **Show connection checks**.
+
+![The web service flags www.shop.example.com as misconfigured and offers to show the DNS record to add](https://oss.zeabur.com/docs-assets/zeabur/docs/images/shots/service-overview.avif)
+
+## Connection rules
+
+**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, the screen says **No rule applies to this service, so every connection is allowed.** To add or remove rules, see [Private network and connection rules](https://oss.zeabur.com/docs/zeabur/configure/networking).
+
+```sh
+kubectl -n shop get networkpolicy
+kubectl -n shop describe networkpolicy <name>
+```
+
+`describe` lists the replicas each rule selects and the sources it allows. Zeabur OSS combines the rules to work out which service can connect to which. kubectl has no matching command.
+
+## Confirm the result
+
+After the fix:
+
+- **What's wrong** on the service **Overview** is gone, and every row on the **Networking** card is **Reachable**.
+- **Cluster** → **Overview** shows **Nothing needs attention.**
+- Every replica from `kubectl -n shop get pods` is `Running`, and the `READY` column is full.
