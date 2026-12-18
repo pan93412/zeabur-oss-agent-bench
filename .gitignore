@@ -1,0 +1,4 @@
+conditions/*/bin/
+images/cluster/golden.tar
+results/*/*/
+__pycache__/

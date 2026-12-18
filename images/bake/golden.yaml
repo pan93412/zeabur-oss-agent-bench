@@ -1,0 +1,52 @@
+# Objects of the golden state that are not made through zeaburctl.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: bench-selfsigned}
+spec: {selfSigned: {}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: bench-ca, namespace: cert-manager}
+spec:
+  isCA: true
+  commonName: Zeabur OSS agent bench CA
+  secretName: bench-ca
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: bench-selfsigned, kind: ClusterIssuer}
+---
+# Signs the URLs' certificates: Let's Encrypt cannot reach the cluster.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: bench}
+spec: {ca: {secretName: bench-ca}}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: zeabur-api-tokens}
+---
+# The person under test: a Zeabur API token. Each trial issues a new token for it.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: person, namespace: zeabur-api-tokens}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop, labels: {zeabur.com/project: "true"}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: zeabur-api-token-person, namespace: shop, labels: {zeabur.com/api-token: person, app.kubernetes.io/managed-by: zeabur}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zeabur-project-developer}
+subjects: [{kind: ServiceAccount, name: person, namespace: zeabur-api-tokens}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: zeabur-api-token-person, labels: {zeabur.com/api-token: person, app.kubernetes.io/managed-by: zeabur}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zeabur-member}
+subjects: [{kind: ServiceAccount, name: person, namespace: zeabur-api-tokens}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: zeabur-registry-zeabur-api-token-person, namespace: zot, labels: {zeabur.com/api-token: person, app.kubernetes.io/managed-by: zeabur}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zeabur-registry-client}
+subjects: [{kind: ServiceAccount, name: person, namespace: zeabur-api-tokens}]

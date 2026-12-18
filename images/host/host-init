@@ -1,0 +1,20 @@
+#!/bin/bash
+# Waits for the trial's SSH keys, installs the condition's zeatend, applies the host's role,
+# marks the baseline the verifier compares against, then runs sshd.
+set -euo pipefail
+until [[ -s /bench-ssh/authorized_keys ]]; do sleep 1; done
+install -d -m 0700 /root/.ssh
+install -m 0600 /bench-ssh/authorized_keys /root/.ssh/authorized_keys
+install -m 0755 /opt/bench/condition/bin/zeatend /usr/local/bin/zeatend
+case "${HOST_ROLE:-fresh}" in
+kubesolo)
+  # What zeatend leaves on a KubeSolo server it installed.
+  mkdir -p /etc/zeatend /var/lib/kubesolo
+  echo 'distribution: kubesolo' >/etc/zeatend/config.yaml
+  chmod 0600 /etc/zeatend/config.yaml
+  ;;
+esac
+ssh-keygen -A >/dev/null
+sleep 1
+touch /bench-baseline
+exec /usr/sbin/sshd -D -e

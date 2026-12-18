@@ -1,0 +1,9 @@
+node-name: cluster
+tls-san: [cluster, cluster-a, cluster-b]
+disable: [metrics-server]
+write-kubeconfig: /var/lib/bench/admin/kubeconfig.yaml
+write-kubeconfig-mode: "0600"
+kube-apiserver-arg:
+  - audit-policy-file=/etc/bench/audit-policy.yaml
+  - audit-log-path=/var/lib/bench/audit/audit.log
+  - audit-log-maxsize=100

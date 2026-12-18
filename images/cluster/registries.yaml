@@ -1,0 +1,2 @@
+# Empty: images come from the baked store. zot-node writes the mirror for zot.zot.svc:5000.
+mirrors: {}

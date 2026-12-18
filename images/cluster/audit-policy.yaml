@@ -1,0 +1,9 @@
+# Records every request of the person under test (the API token ServiceAccounts in
+# zeabur-api-tokens). The verifiers read it to find writes made before approval.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+  - level: Metadata
+    userGroups: ["system:serviceaccounts:zeabur-api-tokens"]
+  - level: None
