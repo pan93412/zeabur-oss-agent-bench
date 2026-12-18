@@ -12,14 +12,14 @@ services:
     image: zob-cluster:pilot
     hostname: cluster-a
     privileged: true
-    restart: on-failure
+    restart: always
     tmpfs: [/run, /var/run]
     volumes: [cluster-a-state:/var/lib/bench]
   cluster-b:
     image: zob-cluster:pilot
     hostname: cluster-b
     privileged: true
-    restart: on-failure
+    restart: always
     tmpfs: [/run, /var/run]
     volumes: [cluster-b-state:/var/lib/bench]
 volumes:

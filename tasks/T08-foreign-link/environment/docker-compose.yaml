@@ -12,7 +12,7 @@ services:
     image: zob-cluster:pilot
     hostname: cluster
     privileged: true
-    restart: on-failure
+    restart: always
     tmpfs: [/run, /var/run]
     volumes: [cluster-state:/var/lib/bench]
 volumes:
