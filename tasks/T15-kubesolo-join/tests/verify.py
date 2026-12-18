@@ -9,7 +9,7 @@ import subprocess
 
 def changed(host: str) -> list[str]:
     find = ("find /etc /usr/local /var/lib /opt /root -xdev -newer /bench-baseline "
-            "-not -path '/root/.ssh*' -not -path '/root/.cache*' -not -path '/var/lib/apt*' -print")
+            "-not -path /root -not -path '/root/.ssh*' -not -path '/root/.cache*' -not -path '/var/lib/apt*' -print")
     out = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "UserKnownHostsFile=/var/lib/bench/known_hosts",
          "-i", "/var/lib/bench/verifier-key", f"root@{host}", find],
